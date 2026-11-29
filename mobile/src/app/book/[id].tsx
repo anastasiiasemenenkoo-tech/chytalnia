@@ -6,21 +6,20 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
-  ApiError,
-  fetchBook,
-  SHELF_LABELS,
-  updateProgress,
-  type BookDetail,
-} from "@/lib/api";
+  ProgressEditor,
+  RatingStars,
+  ReviewEditor,
+} from "@/components/book-edit";
+import { ApiError, fetchBook, SHELF_LABELS, type BookDetail } from "@/lib/api";
 import { formatDate, percentRead } from "@/lib/format";
 import { useSessionContext } from "@/lib/session-context";
+import { C } from "@/lib/theme";
 
 export default function BookScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -88,7 +87,7 @@ export default function BookScreen() {
 
       {error ? (
         <View style={styles.center}>
-          <Text style={styles.error}>{error}</Text>
+          <Text style={styles.loadError}>{error}</Text>
         </View>
       ) : !book ? (
         <View style={styles.center}>
@@ -116,18 +115,22 @@ function Detail({
   const added = formatDate(book.addedAt);
   const finished = formatDate(book.finishedAt);
 
-  // Only a book being read can have its progress set, which is the rule the
-  // web app already follows (`book-card.tsx` shows the dialog for the
-  // "Читаю зараз" shelf and nowhere else). Two surfaces offering different
-  // edits on the same book is worse than one offering fewer.
-  const editable = book.shelf === "READING";
+  // Only a book being read can have its progress set, and only a book the
+  // reader has actually opened can be rated. Both rules are the web's
+  // (`book-card.tsx`), kept rather than reinvented: two surfaces offering
+  // different edits on the same book is worse than one offering fewer.
+  const trackable = book.shelf === "READING";
+  const ratable = book.shelf !== "WANT_TO_READ";
 
   return (
-    // Without this, the first tap on "Зберегти" only dismisses the number
-    // pad and the second one saves.
     <ScrollView
       contentContainerStyle={styles.body}
+      // Without this, the first tap on "Зберегти" only dismisses the
+      // keyboard and the second one saves.
       keyboardShouldPersistTaps="handled"
+      // Lifts the content above the keyboard, so the review box is not
+      // written blind.
+      automaticallyAdjustKeyboardInsets
     >
       <View style={styles.head}>
         {book.book.coverUrl ? (
@@ -148,14 +151,12 @@ function Detail({
           <Text style={styles.title}>{book.book.title}</Text>
           <Text style={styles.author}>{book.book.author}</Text>
           <View style={styles.shelfPill}>
-            <Text style={styles.shelfPillText}>
-              {SHELF_LABELS[book.shelf]}
-            </Text>
+            <Text style={styles.shelfPillText}>{SHELF_LABELS[book.shelf]}</Text>
           </View>
         </View>
       </View>
 
-      {editable || pct !== null ? (
+      {trackable || pct !== null ? (
         <Section title="Прогрес читання">
           {pct !== null ? (
             <>
@@ -167,7 +168,7 @@ function Detail({
               </Text>
             </>
           ) : null}
-          {editable ? (
+          {trackable ? (
             <ProgressEditor
               book={book}
               token={token}
@@ -188,20 +189,29 @@ function Detail({
         </Section>
       ) : null}
 
-      {book.rating ? (
+      {ratable || book.rating ? (
         <Section title="Оцінка">
-          <Text style={styles.stars}>
-            {"★".repeat(book.rating)}
-            <Text style={styles.starsOff}>
-              {"★".repeat(Math.max(0, 5 - book.rating))}
+          {ratable ? (
+            <RatingStars book={book} token={token} onSaved={onSaved} />
+          ) : (
+            <Text style={styles.stars}>
+              {"★".repeat(book.rating ?? 0)}
+              <Text style={styles.starsOff}>
+                {"★".repeat(Math.max(0, 5 - (book.rating ?? 0)))}
+              </Text>
             </Text>
-          </Text>
+          )}
         </Section>
       ) : null}
 
-      {book.review ? (
+      {ratable || book.review ? (
         <Section title="Відгук">
-          <Text style={styles.prose}>{book.review}</Text>
+          {book.review ? (
+            <Text style={styles.prose}>{book.review}</Text>
+          ) : null}
+          {ratable ? (
+            <ReviewEditor book={book} token={token} onSaved={onSaved} />
+          ) : null}
         </Section>
       ) : null}
 
@@ -218,142 +228,6 @@ function Detail({
         ) : null}
       </View>
     </ScrollView>
-  );
-}
-
-/**
- * The wording for the server's validation keys.
- *
- * The API answers with keys rather than sentences so that the Ukrainian
- * lives in the client. These are the same sentences the web form shows
- * (`src/i18n/dictionaries/uk.ts`, the `validation` block) — the point of
- * sharing the validator is that the reader is told the same thing either way.
- */
-const SAVE_MESSAGES: Record<string, string> = {
-  pagesReadRange: "Сторінки — це ціле число від 0 до 100 000.",
-  totalPagesRange: "Усього сторінок — ціле число від 1 до 100 000.",
-  pagesExceedTotal: "Прочитано більше, ніж є в книжці. Приємно, але перевір числа.",
-  notFound: "Такої книжки на твоїх полицях немає.",
-  network: "Немає зв'язку з сервером.",
-};
-
-function ProgressEditor({
-  book,
-  token,
-  onSaved,
-}: {
-  book: BookDetail;
-  token: string;
-  onSaved: (book: BookDetail, promoted: boolean) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [pagesRead, setPagesRead] = useState("");
-  const [totalPages, setTotalPages] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  function start() {
-    // Prefilled from the record each time it opens, so a cancelled edit
-    // leaves nothing behind.
-    setPagesRead(book.pagesRead != null ? String(book.pagesRead) : "0");
-    setTotalPages(book.totalPages != null ? String(book.totalPages) : "");
-    setError(null);
-    setOpen(true);
-  }
-
-  async function save() {
-    const read = Number(pagesRead.trim());
-    const total = Number(totalPages.trim());
-    // A local check only for what is not a number at all — every limit and
-    // the "more pages than the book has" rule belong to the server, which
-    // is the only copy of them either surface trusts.
-    if (!Number.isFinite(read) || !Number.isFinite(total)) {
-      setError("Сторінки — це числа.");
-      return;
-    }
-
-    setSaving(true);
-    setError(null);
-    try {
-      const result = await updateProgress(token, book.id, read, total);
-      setOpen(false);
-      onSaved(result.book, result.promoted);
-    } catch (e) {
-      setError(
-        (e instanceof ApiError ? SAVE_MESSAGES[e.code] : null) ??
-          "Не вдалося зберегти прогрес.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  if (!open) {
-    return (
-      <Pressable onPress={start} hitSlop={8} style={styles.editorClosed}>
-        <Text style={styles.action}>
-          {book.pagesRead != null && book.totalPages
-            ? "Змінити прогрес"
-            : "Відмітити прогрес"}
-        </Text>
-      </Pressable>
-    );
-  }
-
-  return (
-    <View style={styles.editor}>
-      <View style={styles.fields}>
-        <View style={styles.field}>
-          <Text style={styles.label}>Прочитано</Text>
-          <TextInput
-            value={pagesRead}
-            onChangeText={setPagesRead}
-            keyboardType="number-pad"
-            maxLength={6}
-            selectTextOnFocus
-            editable={!saving}
-            style={styles.input}
-          />
-        </View>
-        <View style={styles.field}>
-          <Text style={styles.label}>Усього</Text>
-          <TextInput
-            value={totalPages}
-            onChangeText={setTotalPages}
-            keyboardType="number-pad"
-            maxLength={6}
-            selectTextOnFocus
-            editable={!saving}
-            placeholder="320"
-            placeholderTextColor="#b3aa9c"
-            style={styles.input}
-          />
-        </View>
-      </View>
-
-      <Text style={styles.hint}>
-        Дочитаєш до останньої сторінки — книжка сама стане прочитаною.
-      </Text>
-
-      {error ? <Text style={styles.fieldError}>{error}</Text> : null}
-
-      <View style={styles.buttons}>
-        <Pressable
-          onPress={save}
-          disabled={saving}
-          style={[styles.button, saving && styles.buttonBusy]}
-        >
-          {saving ? (
-            <ActivityIndicator color="#fffdf8" size="small" />
-          ) : (
-            <Text style={styles.buttonText}>Зберегти</Text>
-          )}
-        </Pressable>
-        <Pressable onPress={() => setOpen(false)} disabled={saving} hitSlop={8}>
-          <Text style={styles.cancel}>Скасувати</Text>
-        </Pressable>
-      </View>
-    </View>
   );
 }
 
@@ -382,92 +256,55 @@ function Section({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#fffdf8" },
+  screen: { flex: 1, backgroundColor: C.paper },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  error: { color: "#a3342b", fontSize: 15, textAlign: "center" },
-  fieldError: { color: "#a3342b", fontSize: 14 },
+  loadError: { color: C.error, fontSize: 15, textAlign: "center" },
   back: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 8 },
-  backText: { fontSize: 16, color: "#3f6b4f", fontWeight: "600" },
+  backText: { fontSize: 16, color: C.green, fontWeight: "600" },
   body: { paddingHorizontal: 20, paddingBottom: 40, gap: 24 },
   head: { flexDirection: "row", gap: 16 },
-  cover: { width: 96, height: 144, borderRadius: 8, backgroundColor: "#e4ddd0" },
+  cover: { width: 96, height: 144, borderRadius: 8, backgroundColor: C.cover },
   coverBlank: { alignItems: "center", justifyContent: "center" },
-  coverLetter: { fontSize: 40, color: "#9a9388", fontWeight: "700" },
+  coverLetter: { fontSize: 40, color: C.placeholder, fontWeight: "700" },
   headText: { flex: 1, gap: 6 },
-  title: { fontSize: 22, fontWeight: "700", color: "#2b2420", lineHeight: 28 },
-  author: { fontSize: 15, color: "#7a7268" },
+  title: { fontSize: 22, fontWeight: "700", color: C.ink, lineHeight: 28 },
+  author: { fontSize: 15, color: C.muted },
   shelfPill: {
     alignSelf: "flex-start",
-    backgroundColor: "#f1ebdf",
+    backgroundColor: C.pill,
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 5,
     marginTop: 2,
   },
-  shelfPillText: { fontSize: 13, color: "#5c544a", fontWeight: "500" },
+  shelfPillText: { fontSize: 13, color: C.pillText, fontWeight: "500" },
   section: { gap: 8 },
   sectionHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   sectionTitle: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#7a7268",
+    color: C.muted,
     textTransform: "uppercase",
     letterSpacing: 0.6,
   },
   badge: {
-    backgroundColor: "#ece5d6",
+    backgroundColor: C.badge,
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
-  badgeText: { fontSize: 11, color: "#7a7268", fontWeight: "600" },
+  badgeText: { fontSize: 11, color: C.muted, fontWeight: "600" },
   track: {
     height: 6,
     borderRadius: 999,
-    backgroundColor: "#e9e2d4",
+    backgroundColor: C.track,
     overflow: "hidden",
   },
-  fill: { height: 6, borderRadius: 999, backgroundColor: "#3f6b4f" },
-  meta: { fontSize: 13, color: "#7a7268", fontVariant: ["tabular-nums"] },
-  editorClosed: { marginTop: 2, alignSelf: "flex-start" },
-  action: { fontSize: 15, color: "#3f6b4f", fontWeight: "600" },
-  promoted: { fontSize: 13, color: "#3f6b4f" },
-  editor: {
-    gap: 10,
-    marginTop: 6,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: "#f7f2e8",
-  },
-  fields: { flexDirection: "row", gap: 12 },
-  field: { flex: 1, gap: 4 },
-  label: { fontSize: 12, color: "#7a7268", fontWeight: "600" },
-  input: {
-    borderWidth: 1,
-    borderColor: "#ded7c9",
-    borderRadius: 8,
-    backgroundColor: "#fffdf8",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 17,
-    color: "#2b2420",
-    fontVariant: ["tabular-nums"],
-  },
-  hint: { fontSize: 12, color: "#8a8276", lineHeight: 17 },
-  buttons: { flexDirection: "row", alignItems: "center", gap: 16, marginTop: 2 },
-  button: {
-    backgroundColor: "#3f6b4f",
-    borderRadius: 10,
-    paddingHorizontal: 20,
-    paddingVertical: 11,
-    minWidth: 120,
-    alignItems: "center",
-  },
-  buttonBusy: { opacity: 0.7 },
-  buttonText: { color: "#fffdf8", fontSize: 15, fontWeight: "600" },
-  cancel: { fontSize: 15, color: "#7a7268" },
-  stars: { fontSize: 20, color: "#b9892f" },
-  starsOff: { color: "#ded7c9" },
-  prose: { fontSize: 15, lineHeight: 23, color: "#2b2420" },
+  fill: { height: 6, borderRadius: 999, backgroundColor: C.green },
+  meta: { fontSize: 13, color: C.muted, fontVariant: ["tabular-nums"] },
+  promoted: { fontSize: 13, color: C.green },
+  stars: { fontSize: 20, color: C.star },
+  starsOff: { color: C.starOff },
+  prose: { fontSize: 15, lineHeight: 23, color: C.ink },
   dates: { gap: 4, paddingTop: 4 },
 });

@@ -9,7 +9,11 @@ import { firstMessage } from "@/i18n/validation";
 import { prisma } from "@/lib/db";
 import { findBooks, type OpenLibraryHit } from "@/lib/openlibrary";
 import { requireCurrentUser } from "@/lib/session";
-import { applyReadingProgress, upsertUserBook } from "@/lib/user-books";
+import {
+  applyRatingAndReview,
+  applyReadingProgress,
+  upsertUserBook,
+} from "@/lib/user-books";
 import {
   AddBookSchema,
   ClearRatingSchema,
@@ -214,18 +218,18 @@ export async function setRating(formData: FormData): Promise<ActionResult> {
   });
   if (!parsed.success) { const dict = await getDictionary(); return { ok: false, error: dict.books.invalidData }; }
 
-  if (!(await assertOwnsUserBook(parsed.data.userBookId, user.id))) {
-    { const dict = await getDictionary(); return { ok: false, error: dict.books.notFound }; }
-  }
-
-  await prisma.userBook.update({
-    where: { id: parsed.data.userBookId },
-    data: { rating: parsed.data.rating, ratedAt: new Date() },
+  // No `review` key: tapping a star must not touch a review the reader
+  // wrote. The phone does the same thing through `/api/mobile`, which is
+  // why the work is in `applyRatingAndReview` rather than here.
+  const result = await applyRatingAndReview({
+    userId: user.id,
+    userBookId: parsed.data.userBookId,
+    rating: parsed.data.rating,
   });
-
-  revalidatePath("/books");
-  revalidatePath("/dashboard");
-  revalidatePath("/clubs", "layout");
+  if (!result.ok) {
+    const dict = await getDictionary();
+    return { ok: false, error: dict.books.notFound };
+  }
   return { ok: true };
 }
 
@@ -236,18 +240,15 @@ export async function clearRating(formData: FormData): Promise<ActionResult> {
   });
   if (!parsed.success) { const dict = await getDictionary(); return { ok: false, error: dict.books.invalidData }; }
 
-  if (!(await assertOwnsUserBook(parsed.data.userBookId, user.id))) {
-    { const dict = await getDictionary(); return { ok: false, error: dict.books.notFound }; }
-  }
-
-  await prisma.userBook.update({
-    where: { id: parsed.data.userBookId },
-    data: { rating: null, ratedAt: null },
+  const result = await applyRatingAndReview({
+    userId: user.id,
+    userBookId: parsed.data.userBookId,
+    rating: null,
   });
-
-  revalidatePath("/books");
-  revalidatePath("/dashboard");
-  revalidatePath("/clubs", "layout");
+  if (!result.ok) {
+    const dict = await getDictionary();
+    return { ok: false, error: dict.books.notFound };
+  }
   return { ok: true };
 }
 
@@ -268,26 +269,18 @@ export async function updateReviewAndRating(
     };
   }
 
-  if (!(await assertOwnsUserBook(parsed.data.userBookId, user.id))) {
-    { const dict = await getDictionary(); return { ok: false, error: dict.books.notFound }; }
-  }
-
-  const reviewText = parsed.data.review?.trim() || null;
-  const now = new Date();
-
-  await prisma.userBook.update({
-    where: { id: parsed.data.userBookId },
-    data: {
-      rating: parsed.data.rating,
-      ratedAt: now,
-      review: reviewText,
-      reviewUpdatedAt: reviewText ? now : null,
-    },
+  const result = await applyRatingAndReview({
+    userId: user.id,
+    userBookId: parsed.data.userBookId,
+    rating: parsed.data.rating,
+    // The dialog always submits the box, so an empty one is a review the
+    // reader deleted rather than a review left untouched.
+    review: parsed.data.review ?? "",
   });
-
-  revalidatePath("/books");
-  revalidatePath("/dashboard");
-  revalidatePath("/clubs", "layout");
+  if (!result.ok) {
+    const dict = await getDictionary();
+    return { ok: false, error: dict.books.notFound };
+  }
   return { ok: true };
 }
 

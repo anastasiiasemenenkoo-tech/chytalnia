@@ -22,6 +22,7 @@ import {
   type ShelfBook,
 } from "@/lib/api";
 import { useSessionContext } from "@/lib/session-context";
+import { C } from "@/lib/theme";
 
 export default function ShelvesScreen() {
   const { state, signOut } = useSessionContext();
@@ -217,7 +218,7 @@ function BookRow({ item }: { item: ShelfBook }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#fffdf8" },
+  screen: { flex: 1, backgroundColor: C.paper },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   header: {
     flexDirection: "row",
@@ -226,9 +227,9 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 12,
   },
-  hello: { fontSize: 13, color: "#7a7268" },
-  title: { fontSize: 28, fontWeight: "700", color: "#2b2420" },
-  signOut: { fontSize: 15, color: "#3f6b4f", fontWeight: "600" },
+  hello: { fontSize: 13, color: C.muted },
+  title: { fontSize: 28, fontWeight: "700", color: C.ink },
+  signOut: { fontSize: 15, color: C.green, fontWeight: "600" },
   // A horizontal ScrollView inside a flex column grows to fill the column
   // unless told not to: the row of shelf pills stretched to half the screen
   // because nothing capped it. `flexGrow: 0` makes it as tall as its content,
@@ -244,15 +245,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 999,
-    backgroundColor: "#f1ebdf",
+    backgroundColor: C.pill,
   },
-  tabActive: { backgroundColor: "#3f6b4f" },
-  tabText: { fontSize: 14, color: "#5c544a", fontWeight: "500" },
-  tabTextActive: { color: "#fffdf8" },
+  tabActive: { backgroundColor: C.green },
+  tabText: { fontSize: 14, color: C.pillText, fontWeight: "500" },
+  tabTextActive: { color: C.paper },
   list: { paddingHorizontal: 20, paddingBottom: 32, gap: 16 },
   empty: {
     textAlign: "center",
-    color: "#7a7268",
+    color: C.muted,
     fontSize: 15,
     marginTop: 48,
   },
@@ -261,23 +262,23 @@ const styles = StyleSheet.create({
     width: 56,
     height: 84,
     borderRadius: 6,
-    backgroundColor: "#e4ddd0",
+    backgroundColor: C.cover,
   },
   coverBlank: { alignItems: "center", justifyContent: "center" },
-  coverLetter: { fontSize: 24, color: "#9a9388", fontWeight: "700" },
+  coverLetter: { fontSize: 24, color: C.placeholder, fontWeight: "700" },
   rowBody: { flex: 1, gap: 3 },
-  bookTitle: { fontSize: 16, fontWeight: "600", color: "#2b2420" },
-  bookAuthor: { fontSize: 14, color: "#7a7268" },
-  rating: { fontSize: 13, color: "#b9892f", marginTop: 2 },
-  ratingOff: { color: "#ded7c9" },
+  bookTitle: { fontSize: 16, fontWeight: "600", color: C.ink },
+  bookAuthor: { fontSize: 14, color: C.muted },
+  rating: { fontSize: 13, color: C.star, marginTop: 2 },
+  ratingOff: { color: C.starOff },
   progressRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
   track: {
     flex: 1,
     height: 5,
     borderRadius: 999,
-    backgroundColor: "#e9e2d4",
+    backgroundColor: C.track,
     overflow: "hidden",
   },
-  fill: { height: 5, borderRadius: 999, backgroundColor: "#3f6b4f" },
-  progressText: { fontSize: 12, color: "#7a7268", fontVariant: ["tabular-nums"] },
+  fill: { height: 5, borderRadius: 999, backgroundColor: C.green },
+  progressText: { fontSize: 12, color: C.muted, fontVariant: ["tabular-nums"] },
 });

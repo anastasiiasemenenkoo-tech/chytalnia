@@ -209,9 +209,26 @@ export const UpdateProgressSchema = z
     path: ["pagesRead"],
   });
 
+/**
+ * One star is one star everywhere, and a review is 2000 characters
+ * everywhere.
+ *
+ * The web sends these as form fields and the phone as JSON, so the shapes
+ * around them differ; the rules inside must not. Written once here and
+ * composed below, rather than copied into each schema and kept in step by
+ * hand.
+ */
+const ratingValue = z.coerce
+  .number("ratingInvalid")
+  .int("ratingInvalid")
+  .min(1, "ratingInvalid")
+  .max(5, "ratingInvalid");
+
+const reviewText = z.string().trim().max(2000, "reviewTooLong");
+
 export const RatingSchema = z.object({
   userBookId: z.string().trim().min(1),
-  rating: z.coerce.number().int().min(1).max(5),
+  rating: ratingValue,
 });
 
 export const ClearRatingSchema = z.object({
@@ -220,18 +237,32 @@ export const ClearRatingSchema = z.object({
 
 export const ReviewSchema = z.object({
   userBookId: z.string().trim().min(1),
-  rating: z.coerce
-    .number("ratingInvalid")
-    .int("ratingInvalid")
-    .min(1, "ratingInvalid")
-    .max(5, "ratingInvalid"),
-  review: z
-    .string()
-    .trim()
-    .max(2000, "reviewTooLong")
-    .optional()
-    .or(z.literal("")),
+  rating: ratingValue,
+  review: reviewText.optional().or(z.literal("")),
 });
+
+/**
+ * What a JSON client may send about a rating and a review at once.
+ *
+ * `rating: null` means take the rating away — the web does that through its
+ * own `clearRating`, which a form needs and a PATCH does not. A missing
+ * `review` leaves the review as it is; `null` or an empty string clears it.
+ * The difference between "not mentioned" and "emptied" is the whole point of
+ * a PATCH, and it is the one thing a form cannot say.
+ */
+export const RatingAndReviewSchema = z
+  .object({
+    userBookId: z.string().trim().min(1),
+    rating: ratingValue.nullable(),
+    review: reviewText.nullish(),
+  })
+  // A review without stars is refused on the web too — `ReviewSchema` asks
+  // for a rating and the dialog will not submit without one. Emptying both
+  // at once is fine; it is writing words with no verdict that is not.
+  .refine((d) => !(d.review && d.rating === null), {
+    error: "reviewNeedsRating",
+    path: ["rating"],
+  });
 
 export const NotesSchema = z.object({
   userBookId: z.string().trim().min(1),

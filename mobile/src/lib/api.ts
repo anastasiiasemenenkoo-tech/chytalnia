@@ -198,3 +198,32 @@ export function updateProgress(
     },
   );
 }
+
+/**
+ * Save the reader's verdict: the stars, the review, or both.
+ *
+ * `rating` of `null` takes the stars away. Leaving `review` out leaves the
+ * review alone — which is what tapping a star does, and why this is not two
+ * arguments of the same kind. Sending an empty string deletes it.
+ *
+ * Fails with the server's own keys: `ratingInvalid`, `reviewTooLong`, and
+ * `reviewNeedsRating` for a review written with no stars, which the web
+ * refuses too.
+ */
+export function updateReview(
+  token: string,
+  id: string,
+  rating: number | null,
+  review?: string,
+) {
+  return call<{ book: BookDetail }>(
+    `/api/mobile/books/${encodeURIComponent(id)}/review`,
+    {
+      token,
+      method: "PATCH",
+      body: JSON.stringify(
+        review === undefined ? { rating } : { rating, review },
+      ),
+    },
+  );
+}

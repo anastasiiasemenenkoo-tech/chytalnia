@@ -13,6 +13,7 @@ import { Redirect } from "expo-router";
 
 import { ApiError, login } from "@/lib/api";
 import { useSessionContext } from "@/lib/session-context";
+import { C } from "@/lib/theme";
 
 /** The server answers with keys; the wording belongs here. */
 function messageFor(error: ApiError): string {
@@ -69,7 +70,7 @@ export default function LoginScreen() {
           value={email}
           onChangeText={setEmail}
           placeholder="Пошта"
-          placeholderTextColor="#9a9388"
+          placeholderTextColor={C.placeholder}
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="email-address"
@@ -81,7 +82,7 @@ export default function LoginScreen() {
           value={password}
           onChangeText={setPassword}
           placeholder="Пароль"
-          placeholderTextColor="#9a9388"
+          placeholderTextColor={C.placeholder}
           secureTextEntry
           textContentType="password"
           editable={!busy}
@@ -97,7 +98,7 @@ export default function LoginScreen() {
           disabled={!ready || busy}
         >
           {busy ? (
-            <ActivityIndicator color="#fffdf8" />
+            <ActivityIndicator color={C.paper} />
           ) : (
             <Text style={styles.buttonText}>Увійти</Text>
           )}
@@ -108,38 +109,38 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#fffdf8" },
+  screen: { flex: 1, backgroundColor: C.paper },
   inner: { flex: 1, justifyContent: "center", paddingHorizontal: 28, gap: 12 },
   title: {
     fontSize: 40,
     fontWeight: "700",
-    color: "#2b2420",
+    color: C.ink,
     textAlign: "center",
   },
   subtitle: {
     fontSize: 15,
-    color: "#7a7268",
+    color: C.muted,
     textAlign: "center",
     marginBottom: 24,
   },
   input: {
     borderWidth: 1,
-    borderColor: "#e4ddd0",
+    borderColor: C.cover,
     backgroundColor: "#fff",
     borderRadius: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
     fontSize: 16,
-    color: "#2b2420",
+    color: C.ink,
   },
-  error: { color: "#a3342b", fontSize: 14, paddingHorizontal: 4 },
+  error: { color: C.error, fontSize: 14, paddingHorizontal: 4 },
   button: {
-    backgroundColor: "#3f6b4f",
+    backgroundColor: C.green,
     borderRadius: 12,
     paddingVertical: 16,
     alignItems: "center",
     marginTop: 8,
   },
   buttonOff: { opacity: 0.45 },
-  buttonText: { color: "#fffdf8", fontSize: 16, fontWeight: "600" },
+  buttonText: { color: C.paper, fontSize: 16, fontWeight: "600" },
 });

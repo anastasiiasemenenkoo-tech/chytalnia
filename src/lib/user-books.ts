@@ -1,9 +1,26 @@
 import { revalidatePath } from "next/cache";
 
 import { settleDuelsForFinishedBook } from "@/actions/duels";
+import { reviewPatch } from "@/lib/book-review";
 import { prisma } from "@/lib/db";
 import { readingProgressVerdict } from "@/lib/reading-progress";
 import type { ShelfValue } from "@/lib/validators";
+
+/**
+ * The pages a change to somebody's shelf can show up on.
+ *
+ * Called from server actions and from route handlers; in a handler it marks
+ * the paths stale for their next visit rather than rebuilding them now,
+ * which is what we want. Progress saved on the phone should not leave the
+ * laptop showing page 210 of a book that is finished.
+ */
+function revalidateShelves() {
+  revalidatePath("/books");
+  revalidatePath("/dashboard");
+  // A club page can show this reader's progress, rating and review for the
+  // book its members are reading.
+  revalidatePath("/clubs", "layout");
+}
 
 /**
  * Put a book on someone's shelf, moving it if it is already there.
@@ -103,14 +120,51 @@ export async function applyReadingProgress(args: {
     await settleDuelsForFinishedBook(args.userId, existing.bookId);
   }
 
-  // Also called from a route handler, where this marks the paths stale for
-  // their next visit rather than rebuilding them now. That is what we want:
-  // progress saved on the phone should not leave the laptop showing page 210
-  // of a book that is finished.
-  revalidatePath("/books");
-  revalidatePath("/dashboard");
-  // A club page can show this reader's progress on the book it is reading.
-  revalidatePath("/clubs", "layout");
+  revalidateShelves();
 
   return { ok: true, promoted: promoteToRead };
+}
+
+export type ReviewResult = { ok: true } | { ok: false; reason: "notFound" };
+
+/**
+ * Write a reader's verdict on a book: the stars, the review, or both.
+ *
+ * One function for what the web splits into three actions — `setRating`,
+ * `clearRating` and `updateReviewAndRating` — because a form needs a
+ * separate endpoint per button and a PATCH does not. All three now come
+ * through here, so the ownership check and the pages that go stale are
+ * written once instead of three times in a row.
+ *
+ * Takes a `userId` it does not authenticate, like everything else in this
+ * file: the caller proves who is asking, this decides what they may touch.
+ */
+export async function applyRatingAndReview(args: {
+  userId: string;
+  userBookId: string;
+  rating: number | null;
+  /** Absent leaves the review alone; `null` or "" clears it. */
+  review?: string | null;
+}): Promise<ReviewResult> {
+  const existing = await prisma.userBook.findUnique({
+    where: { id: args.userBookId },
+    select: { userId: true },
+  });
+
+  // An id is not permission to write to the row it names.
+  if (!existing || existing.userId !== args.userId) {
+    return { ok: false, reason: "notFound" };
+  }
+
+  await prisma.userBook.update({
+    where: { id: args.userBookId },
+    data: reviewPatch({
+      rating: args.rating,
+      review: args.review,
+      now: new Date(),
+    }),
+  });
+
+  revalidateShelves();
+  return { ok: true };
 }

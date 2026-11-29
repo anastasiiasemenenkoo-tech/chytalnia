@@ -13,9 +13,8 @@ vi.mock("@/actions/duels", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-const { applyReadingProgress, upsertUserBook } = await import(
-  "@/lib/user-books"
-);
+const { applyRatingAndReview, applyReadingProgress, upsertUserBook } =
+  await import("@/lib/user-books");
 
 const args = { userId: "u1", bookId: "b1" } as const;
 
@@ -193,5 +192,71 @@ describe("applyReadingProgress", () => {
 
     expect(wrote().shelf).toBeUndefined();
     expect(wrote().finishedAt).toBeUndefined();
+  });
+});
+
+describe("applyRatingAndReview", () => {
+  const args = { userId: "u1", userBookId: "ub1" } as const;
+
+  function wrote() {
+    return update.mock.calls[0][0].data as Record<string, unknown>;
+  }
+
+  beforeEach(() => {
+    findUnique.mockReset().mockResolvedValue({ userId: "u1" });
+    update.mockReset().mockResolvedValue({ id: "ub1" });
+  });
+
+  it("will not write to another reader's row", async () => {
+    findUnique.mockResolvedValue({ userId: "someone-else" });
+
+    expect(await applyRatingAndReview({ ...args, rating: 5 })).toEqual({
+      ok: false,
+      reason: "notFound",
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("answers a missing row exactly as it answers someone else's", async () => {
+    findUnique.mockResolvedValue(null);
+
+    expect(await applyRatingAndReview({ ...args, rating: 5 })).toEqual({
+      ok: false,
+      reason: "notFound",
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("does not touch the review when only the stars were sent", async () => {
+    // Tapping a star on the shelf, or on the phone, must not delete the
+    // review the reader wrote last week.
+    await applyRatingAndReview({ ...args, rating: 4 });
+
+    expect(wrote().rating).toBe(4);
+    expect(wrote().ratedAt).toBeInstanceOf(Date);
+    expect("review" in wrote()).toBe(false);
+    expect("reviewUpdatedAt" in wrote()).toBe(false);
+  });
+
+  it("takes the stars and their date away together", async () => {
+    await applyRatingAndReview({ ...args, rating: null });
+
+    expect(wrote().rating).toBeNull();
+    expect(wrote().ratedAt).toBeNull();
+  });
+
+  it("saves stars and words in one write", async () => {
+    await applyRatingAndReview({ ...args, rating: 5, review: "  Варто.  " });
+
+    expect(wrote().rating).toBe(5);
+    expect(wrote().review).toBe("Варто.");
+    expect(wrote().reviewUpdatedAt).toBeInstanceOf(Date);
+  });
+
+  it("deletes a review the reader emptied", async () => {
+    await applyRatingAndReview({ ...args, rating: 5, review: "" });
+
+    expect(wrote().review).toBeNull();
+    expect(wrote().reviewUpdatedAt).toBeNull();
   });
 });
