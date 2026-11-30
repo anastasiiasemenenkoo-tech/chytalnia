@@ -21,6 +21,7 @@ import {
   type Shelf,
   type ShelfBook,
 } from "@/lib/api";
+import { useQueue } from "@/lib/queue";
 import { useSessionContext } from "@/lib/session-context";
 import { C } from "@/lib/theme";
 import { useCached } from "@/lib/use-cached";
@@ -41,13 +42,19 @@ export default function ShelvesScreen() {
     "Не вдалося завантажити полицю.",
   );
 
+  const { pending, sync } = useQueue();
+
   // Reloaded on focus, not only on mount. Progress saved on the book screen
   // changes the numbers on this one, and coming back to a page count that is
   // quietly out of date is the kind of wrong that makes an app feel broken.
+  //
+  // And the queue goes out first: coming back to this screen is the
+  // cheapest hint the app has that the phone might be on the network
+  // again, and anything waiting should land before the list is read.
   useFocusEffect(
     useCallback(() => {
-      void reload();
-    }, [reload]),
+      void sync().then(reload);
+    }, [sync, reload]),
   );
 
   // Hooks first, redirects after — a `<Redirect>` returned above `useEffect`
@@ -120,6 +127,13 @@ export default function ShelvesScreen() {
         })}
       </ScrollView>
 
+      {pending.length > 0 ? (
+        <Text style={styles.waiting}>
+          {pending.length === 1
+            ? "Одна зміна чекає на зв'язок"
+            : `${pending.length} змін чекають на зв'язок`}
+        </Text>
+      ) : null}
       {stale ? <StaleNote at={stale} /> : null}
 
       {books === null ? (
@@ -230,6 +244,12 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   elsewhereLink: { fontSize: 15, color: C.green, fontWeight: "600" },
+  waiting: {
+    fontSize: 12,
+    color: C.green,
+    paddingHorizontal: 20,
+    paddingBottom: 8,
+  },
   add: { fontSize: 15, color: C.green, fontWeight: "600" },
   signOut: { fontSize: 15, color: C.muted },
   // A horizontal ScrollView inside a flex column grows to fill the column

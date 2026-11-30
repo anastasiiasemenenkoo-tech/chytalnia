@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 
 import { ApiError, fetchMe, type Reader } from "@/lib/api";
 import { clearCache } from "@/lib/cache";
+import { clearQueue } from "@/lib/queue";
 
 /**
  * The bearer token, kept in the iOS keychain rather than in AsyncStorage.
@@ -38,6 +39,9 @@ export async function clearSession() {
   // reviews, private notes. Signing out has to mean they are gone from the
   // phone, or the cache is a way of leaving them behind.
   await clearCache();
+  // Unsent edits go too. Keeping them would mean the next reader to sign
+  // in on this phone pushes somebody else's page counts.
+  await clearQueue();
 }
 
 async function readSession(): Promise<{ token: string; reader: Reader } | null> {

@@ -12,13 +12,11 @@ import {
   ApiError,
   SHELF_LABELS,
   SHELVES,
-  updateNotes,
-  updateProgress,
-  updateReview,
-  updateShelf,
   type BookDetail,
   type Shelf,
 } from "@/lib/api";
+import { saveEdit, type Edit } from "@/lib/queue";
+import { useSessionContext } from "@/lib/session-context";
 import { C } from "@/lib/theme";
 
 /**
@@ -32,6 +30,24 @@ import { C } from "@/lib/theme";
  * that rather than its own guess.
  */
 export type Saved = (book: BookDetail) => void;
+
+/**
+ * Every editor saves through here.
+ *
+ * The queue is the only path, with a signal or without one, so the
+ * offline route is the one exercised every day rather than the one
+ * nobody tries until a tunnel.
+ */
+function useSave() {
+  const { state } = useSessionContext();
+  const reader = state.status === "signedIn" ? state.reader.id : null;
+  const token = state.status === "signedIn" ? state.token : null;
+
+  return async (book: BookDetail, edit: Edit) => {
+    if (!reader || !token) throw new ApiError("unauthorized", 401);
+    return saveEdit(reader, token, book, edit);
+  };
+}
 
 /**
  * The wording for the server's error keys.
@@ -68,22 +84,21 @@ function message(error: unknown, fallback: string): string {
  */
 export function ShelfPicker({
   book,
-  token,
   onSaved,
 }: {
   book: BookDetail;
-  token: string;
   onSaved: Saved;
 }) {
   const [saving, setSaving] = useState<Shelf | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const commit = useSave();
 
   async function move(shelf: Shelf) {
     if (saving || shelf === book.shelf) return;
     setSaving(shelf);
     setError(null);
     try {
-      const { book: saved } = await updateShelf(token, book.id, shelf);
+      const { book: saved } = await commit(book, { kind: "shelf", shelf });
       onSaved(saved);
     } catch (e) {
       setError(message(e, "Не вдалося перекласти книжку."));
@@ -124,11 +139,9 @@ export function ShelfPicker({
 
 export function ProgressEditor({
   book,
-  token,
   onSaved,
 }: {
   book: BookDetail;
-  token: string;
   onSaved: (book: BookDetail, promoted: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -136,6 +149,7 @@ export function ProgressEditor({
   const [totalPages, setTotalPages] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const commit = useSave();
 
   function start() {
     // Prefilled from the record each time it opens, so a cancelled edit
@@ -160,9 +174,16 @@ export function ProgressEditor({
     setSaving(true);
     setError(null);
     try {
-      const result = await updateProgress(token, book.id, read, total);
+      const { book: saved, pending } = await commit(book, {
+        kind: "progress",
+        pagesRead: read,
+        totalPages: total,
+      });
       setOpen(false);
-      onSaved(result.book, result.promoted);
+      // A book finished offline is not announced as finished: the move to
+      // the read shelf is the server's to make, and it has not been asked
+      // yet. The sync says so when it happens.
+      onSaved(saved, !pending && saved.shelf === "READ" && book.shelf !== "READ");
     } catch (e) {
       setError(message(e, "Не вдалося зберегти прогрес."));
     } finally {
@@ -231,15 +252,14 @@ export function ProgressEditor({
  */
 export function RatingStars({
   book,
-  token,
   onSaved,
 }: {
   book: BookDetail;
-  token: string;
   onSaved: Saved;
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const commit = useSave();
 
   async function pick(value: number) {
     if (saving) return;
@@ -247,12 +267,12 @@ export function RatingStars({
     setError(null);
     try {
       // No review argument: the stars must not disturb words the reader
-      // wrote. The endpoint leaves out what it is not told about.
-      const { book: saved } = await updateReview(
-        token,
-        book.id,
-        value === book.rating ? null : value,
-      );
+      // wrote. The endpoint — and the queue entry — leave out what they
+      // are not told about.
+      const { book: saved } = await commit(book, {
+        kind: "review",
+        rating: value === book.rating ? null : value,
+      });
       onSaved(saved);
     } catch (e) {
       setError(message(e, "Не вдалося зберегти оцінку."));
@@ -290,17 +310,16 @@ export function RatingStars({
 
 export function ReviewEditor({
   book,
-  token,
   onSaved,
 }: {
   book: BookDetail;
-  token: string;
   onSaved: Saved;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const commit = useSave();
 
   function start() {
     setDraft(book.review ?? "");
@@ -312,12 +331,11 @@ export function ReviewEditor({
     setSaving(true);
     setError(null);
     try {
-      const { book: saved } = await updateReview(
-        token,
-        book.id,
-        book.rating,
-        draft,
-      );
+      const { book: saved } = await commit(book, {
+        kind: "review",
+        rating: book.rating,
+        review: draft,
+      });
       setOpen(false);
       onSaved(saved);
     } catch (e) {
@@ -374,17 +392,16 @@ export function ReviewEditor({
  */
 export function NotesEditor({
   book,
-  token,
   onSaved,
 }: {
   book: BookDetail;
-  token: string;
   onSaved: Saved;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const commit = useSave();
 
   function start() {
     setDraft(book.notes ?? "");
@@ -396,7 +413,10 @@ export function NotesEditor({
     setSaving(true);
     setError(null);
     try {
-      const { book: saved } = await updateNotes(token, book.id, draft);
+      const { book: saved } = await commit(book, {
+        kind: "notes",
+        notes: draft,
+      });
       setOpen(false);
       onSaved(saved);
     } catch (e) {

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -21,6 +21,7 @@ import {
 import { StaleNote } from "@/components/stale-note";
 import { fetchBook, type BookDetail } from "@/lib/api";
 import { formatDate, percentRead } from "@/lib/format";
+import { applyLocally, useQueue } from "@/lib/queue";
 import { useSessionContext } from "@/lib/session-context";
 import { C } from "@/lib/theme";
 import { useCached } from "@/lib/use-cached";
@@ -33,8 +34,10 @@ export default function BookScreen() {
     async (token: string) => (await fetchBook(token, id)).book,
     [id],
   );
+  const { pending, sync } = useQueue();
+
   const {
-    data: book,
+    data: fetched,
     setData: setBook,
     stale,
     error,
@@ -44,6 +47,19 @@ export default function BookScreen() {
     "Не вдалося завантажити книжку.",
     "Такої книжки на твоїх полицях немає.",
   );
+
+  // Anything still waiting to be sent is laid over what came back, so a
+  // refresh does not quietly undo an edit made in a tunnel. These are the
+  // reader's own words and numbers; the server simply has not heard them
+  // yet.
+  const waiting = pending.filter((entry) => entry.bookId === id);
+  const book = fetched
+    ? waiting.reduce((acc, entry) => applyLocally(acc, entry.edit), fetched)
+    : null;
+
+  useEffect(() => {
+    void sync();
+  }, [sync]);
 
   // Hooks above, redirects below — returning a <Redirect> before the effects
   // would change the hook count between renders.
@@ -61,7 +77,13 @@ export default function BookScreen() {
       <Pressable onPress={() => router.back()} hitSlop={12} style={styles.back}>
         <Text style={styles.backText}>‹ Полиці</Text>
       </Pressable>
-      {stale ? <StaleNote at={stale} /> : null}
+      {waiting.length > 0 ? (
+        <Text style={styles.waiting}>
+          Збережено на телефоні · чекає на зв&apos;язок
+        </Text>
+      ) : stale ? (
+        <StaleNote at={stale} />
+      ) : null}
 
       {error ? (
         <View style={styles.center}>
@@ -72,7 +94,7 @@ export default function BookScreen() {
           <ActivityIndicator />
         </View>
       ) : (
-        <Detail book={book} token={state.token} onSaved={setBook} />
+        <Detail book={book} onSaved={setBook} />
       )}
     </SafeAreaView>
   );
@@ -80,11 +102,9 @@ export default function BookScreen() {
 
 function Detail({
   book,
-  token,
   onSaved,
 }: {
   book: BookDetail;
-  token: string;
   onSaved: (book: BookDetail) => void;
 }) {
   const [promoted, setPromoted] = useState(false);
@@ -135,7 +155,7 @@ function Detail({
           is on is the thing most likely to change while holding the phone,
           and the four pills say what it is as plainly as the one did. */}
       <Section title="Полиця">
-        <ShelfPicker book={book} token={token} onSaved={onSaved} />
+        <ShelfPicker book={book} onSaved={onSaved} />
       </Section>
 
       {trackable || pct !== null ? (
@@ -153,7 +173,6 @@ function Detail({
           {trackable ? (
             <ProgressEditor
               book={book}
-              token={token}
               onSaved={(saved, justPromoted) => {
                 onSaved(saved);
                 setPromoted(justPromoted);
@@ -174,7 +193,7 @@ function Detail({
       {ratable || book.rating ? (
         <Section title="Оцінка">
           {ratable ? (
-            <RatingStars book={book} token={token} onSaved={onSaved} />
+            <RatingStars book={book} onSaved={onSaved} />
           ) : (
             <Text style={styles.stars}>
               {"★".repeat(book.rating ?? 0)}
@@ -192,7 +211,7 @@ function Detail({
             <Text style={styles.prose}>{book.review}</Text>
           ) : null}
           {ratable ? (
-            <ReviewEditor book={book} token={token} onSaved={onSaved} />
+            <ReviewEditor book={book} onSaved={onSaved} />
           ) : null}
         </Section>
       ) : null}
@@ -204,7 +223,7 @@ function Detail({
         {book.notes ? (
           <Text style={styles.prose}>{book.notes}</Text>
         ) : null}
-        <NotesEditor book={book} token={token} onSaved={onSaved} />
+        <NotesEditor book={book} onSaved={onSaved} />
       </Section>
 
       <View style={styles.dates}>
@@ -280,6 +299,12 @@ const styles = StyleSheet.create({
   fill: { height: 6, borderRadius: 999, backgroundColor: C.green },
   meta: { fontSize: 13, color: C.muted, fontVariant: ["tabular-nums"] },
   promoted: { fontSize: 13, color: C.green },
+  waiting: {
+    fontSize: 12,
+    color: C.green,
+    paddingHorizontal: 20,
+    paddingBottom: 8,
+  },
   stars: { fontSize: 20, color: C.star },
   starsOff: { color: C.starOff },
   prose: { fontSize: 15, lineHeight: 23, color: C.ink },
