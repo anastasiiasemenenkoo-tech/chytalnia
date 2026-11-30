@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import * as SecureStore from "expo-secure-store";
 
 import { ApiError, fetchMe, type Reader } from "@/lib/api";
+import { clearCache } from "@/lib/cache";
 
 /**
  * The bearer token, kept in the iOS keychain rather than in AsyncStorage.
@@ -33,6 +34,10 @@ export async function storeSession(token: string, reader: Reader) {
 export async function clearSession() {
   await SecureStore.deleteItemAsync(TOKEN_KEY);
   await SecureStore.deleteItemAsync(READER_KEY);
+  // And everything the app had cached to read without a signal — shelves,
+  // reviews, private notes. Signing out has to mean they are gone from the
+  // phone, or the cache is a way of leaving them behind.
+  await clearCache();
 }
 
 async function readSession(): Promise<{ token: string; reader: Reader } | null> {

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -10,41 +10,29 @@ import {
 import { Redirect, router, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { ApiError, fetchClubs, type ClubSummary } from "@/lib/api";
+import { StaleNote } from "@/components/stale-note";
+import { fetchClubs, type ClubSummary } from "@/lib/api";
 import { useSessionContext } from "@/lib/session-context";
 import { C } from "@/lib/theme";
+import { useCached } from "@/lib/use-cached";
 
 export default function ClubsScreen() {
-  const { state, signOut } = useSessionContext();
-  const [clubs, setClubs] = useState<ClubSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { state } = useSessionContext();
 
-  const token = state.status === "signedIn" ? state.token : null;
-
-  const load = useCallback(async () => {
-    if (!token) return;
-    try {
-      const { clubs } = await fetchClubs(token);
-      setClubs(clubs);
-      setError(null);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) {
-        await signOut();
-        return;
-      }
-      setClubs([]);
-      setError(
-        e instanceof ApiError && e.code === "network"
-          ? "Немає зв'язку з сервером."
-          : "Не вдалося завантажити клуби.",
-      );
-    }
-  }, [token, signOut]);
+  const fetcher = useCallback(
+    async (token: string) => (await fetchClubs(token)).clubs,
+    [],
+  );
+  const { data: clubs, stale, error, reload } = useCached<ClubSummary[]>(
+    "clubs",
+    fetcher,
+    "Не вдалося завантажити клуби.",
+  );
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      void reload();
+    }, [reload]),
   );
 
   if (state.status === "loading") {
@@ -62,6 +50,7 @@ export default function ClubsScreen() {
         <Text style={styles.backText}>‹ Полиці</Text>
       </Pressable>
       <Text style={styles.title}>Клуби</Text>
+      {stale ? <StaleNote at={stale} /> : null}
 
       {clubs === null ? (
         <View style={styles.center}>

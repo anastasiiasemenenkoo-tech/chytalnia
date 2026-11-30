@@ -10,41 +10,31 @@ import {
 import { Redirect, router, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { StaleNote } from "@/components/stale-note";
 import { answerDuel, ApiError, fetchDuels, type Duel } from "@/lib/api";
 import { useSessionContext } from "@/lib/session-context";
 import { C } from "@/lib/theme";
+import { useCached } from "@/lib/use-cached";
 
 export default function DuelsScreen() {
-  const { state, signOut } = useSessionContext();
-  const [duels, setDuels] = useState<Duel[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { state } = useSessionContext();
 
-  const token = state.status === "signedIn" ? state.token : null;
-
-  const load = useCallback(async () => {
-    if (!token) return;
-    try {
-      const { duels } = await fetchDuels(token);
-      setDuels(duels);
-      setError(null);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) {
-        await signOut();
-        return;
-      }
-      setDuels([]);
-      setError(
-        e instanceof ApiError && e.code === "network"
-          ? "Немає зв'язку з сервером."
-          : "Не вдалося завантажити дуелі.",
-      );
-    }
-  }, [token, signOut]);
+  const fetcher = useCallback(
+    async (token: string) => (await fetchDuels(token)).duels,
+    [],
+  );
+  const {
+    data: duels,
+    setData: setDuels,
+    stale,
+    error,
+    reload,
+  } = useCached<Duel[]>("duels", fetcher, "Не вдалося завантажити дуелі.");
 
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      void reload();
+    }, [reload]),
   );
 
   if (state.status === "loading") {
@@ -73,6 +63,7 @@ export default function DuelsScreen() {
       </Pressable>
       <Text style={styles.title}>Дуелі</Text>
       <Text style={styles.subtitle}>Хто перший дочитає — той і виграв.</Text>
+      {stale ? <StaleNote at={stale} /> : null}
 
       {duels === null ? (
         <View style={styles.center}>

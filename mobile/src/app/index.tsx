@@ -13,8 +13,8 @@ import {
 import { Redirect, router, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { StaleNote } from "@/components/stale-note";
 import {
-  ApiError,
   fetchBooks,
   SHELF_LABELS,
   SHELVES,
@@ -23,51 +23,31 @@ import {
 } from "@/lib/api";
 import { useSessionContext } from "@/lib/session-context";
 import { C } from "@/lib/theme";
+import { useCached } from "@/lib/use-cached";
 
 export default function ShelvesScreen() {
   const { state, signOut } = useSessionContext();
   const [shelf, setShelf] = useState<Shelf>("READING");
-  const [books, setBooks] = useState<ShelfBook[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const token = state.status === "signedIn" ? state.token : null;
-
-  const load = useCallback(
-    async (which: Shelf) => {
-      if (!token) return;
-      try {
-        const { books } = await fetchBooks(token, which);
-        setBooks(books);
-        setError(null);
-      } catch (e) {
-        // The token has gone bad — expired, or an account that is no longer
-        // there. `useSession` only checks that at launch, so a screen that
-        // meets a 401 has to say so itself or the reader waits forever.
-        if (e instanceof ApiError && e.status === 401) {
-          await signOut();
-          return;
-        }
-        setBooks([]);
-        setError(
-          e instanceof ApiError && e.code === "network"
-            ? "Немає зв'язку з сервером."
-            : "Не вдалося завантажити полицю.",
-        );
-      }
-    },
-    [token, signOut],
+  const fetcher = useCallback(
+    async (token: string) => (await fetchBooks(token, shelf)).books,
+    [shelf],
   );
 
-  // Fetched on focus rather than on mount. Progress saved on the book screen
+  const { data: books, stale, error, reload } = useCached<ShelfBook[]>(
+    `books:${shelf}`,
+    fetcher,
+    "Не вдалося завантажити полицю.",
+  );
+
+  // Reloaded on focus, not only on mount. Progress saved on the book screen
   // changes the numbers on this one, and coming back to a page count that is
   // quietly out of date is the kind of wrong that makes an app feel broken.
-  // `useFocusEffect` re-runs when its callback changes as well, so a shelf
-  // switch is covered and this stays the only place that fetches.
   useFocusEffect(
     useCallback(() => {
-      void load(shelf);
-    }, [load, shelf]),
+      void reload();
+    }, [reload]),
   );
 
   // Hooks first, redirects after — a `<Redirect>` returned above `useEffect`
@@ -83,7 +63,7 @@ export default function ShelvesScreen() {
 
   async function refresh() {
     setRefreshing(true);
-    await load(shelf);
+    await reload();
     setRefreshing(false);
   }
 
@@ -126,13 +106,10 @@ export default function ShelvesScreen() {
           return (
             <Pressable
               key={option}
-              // Emptying the list here rather than in an effect on `shelf`:
-              // it belongs to the tap, and React asks for state changes in
-              // the handler that causes them, not in a render afterwards.
-              onPress={() => {
-                setBooks(null);
-                setShelf(option);
-              }}
+              // No clearing here any more: changing the key is enough, and
+              // the hook puts up whatever it has cached for that shelf
+              // before the request goes out.
+              onPress={() => setShelf(option)}
               style={[styles.tab, active && styles.tabActive]}
             >
               <Text style={[styles.tabText, active && styles.tabTextActive]}>
@@ -142,6 +119,8 @@ export default function ShelvesScreen() {
           );
         })}
       </ScrollView>
+
+      {stale ? <StaleNote at={stale} /> : null}
 
       {books === null ? (
         <View style={styles.center}>

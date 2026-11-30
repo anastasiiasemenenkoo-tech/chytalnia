@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -18,57 +18,32 @@ import {
   ReviewEditor,
   ShelfPicker,
 } from "@/components/book-edit";
-import { ApiError, fetchBook, type BookDetail } from "@/lib/api";
+import { StaleNote } from "@/components/stale-note";
+import { fetchBook, type BookDetail } from "@/lib/api";
 import { formatDate, percentRead } from "@/lib/format";
 import { useSessionContext } from "@/lib/session-context";
 import { C } from "@/lib/theme";
+import { useCached } from "@/lib/use-cached";
 
 export default function BookScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, signOut } = useSessionContext();
-  const [book, setBook] = useState<BookDetail | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { state } = useSessionContext();
 
-  const token = state.status === "signedIn" ? state.token : null;
-
-  const load = useCallback(async () => {
-    if (!token || !id) return;
-    try {
-      const { book } = await fetchBook(token, id);
-      setBook(book);
-      // Cleared here and not before the request: setting state in the body
-      // of an effect runs a second render for nothing, and a retry that
-      // succeeds is the only thing that should clear the message anyway.
-      setError(null);
-    } catch (e) {
-      // A 401 here is the token itself going bad — thirty days gone by, or
-      // an account that no longer exists. The launch check in `useSession`
-      // only runs at launch, so without this the reader sits in front of a
-      // screen that will never load and a "Вийти" button they have no
-      // reason to press. Still only a 401: being unreachable is not being
-      // unauthorised.
-      if (e instanceof ApiError && e.status === 401) {
-        await signOut();
-        return;
-      }
-      setError(
-        e instanceof ApiError && e.code === "notFound"
-          ? "Такої книжки на твоїх полицях немає."
-          : e instanceof ApiError && e.code === "network"
-            ? "Немає зв'язку з сервером."
-            : "Не вдалося завантажити книжку.",
-      );
-    }
-  }, [token, id, signOut]);
-
-  useEffect(() => {
-    // `react-hooks/set-state-in-effect` follows the call into `load` and
-    // sees the setState calls, but every one of them is on the far side of
-    // an `await` — a response, not a render. The rule is about state set
-    // while the effect body is still running, and nothing here does that.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load();
-  }, [load]);
+  const fetcher = useCallback(
+    async (token: string) => (await fetchBook(token, id)).book,
+    [id],
+  );
+  const {
+    data: book,
+    setData: setBook,
+    stale,
+    error,
+  } = useCached<BookDetail>(
+    id ? `book:${id}` : null,
+    fetcher,
+    "Не вдалося завантажити книжку.",
+    "Такої книжки на твоїх полицях немає.",
+  );
 
   // Hooks above, redirects below — returning a <Redirect> before the effects
   // would change the hook count between renders.
@@ -86,6 +61,7 @@ export default function BookScreen() {
       <Pressable onPress={() => router.back()} hitSlop={12} style={styles.back}>
         <Text style={styles.backText}>‹ Полиці</Text>
       </Pressable>
+      {stale ? <StaleNote at={stale} /> : null}
 
       {error ? (
         <View style={styles.center}>

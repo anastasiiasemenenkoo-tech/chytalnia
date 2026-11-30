@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -12,6 +12,7 @@ import {
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { StaleNote } from "@/components/stale-note";
 import {
   ApiError,
   fetchClub,
@@ -23,40 +24,27 @@ import {
 import { formatDate, percentRead } from "@/lib/format";
 import { useSessionContext } from "@/lib/session-context";
 import { C } from "@/lib/theme";
+import { useCached } from "@/lib/use-cached";
 
 export default function ClubScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, signOut } = useSessionContext();
-  const [club, setClub] = useState<ClubDetail | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { state } = useSessionContext();
 
-  const token = state.status === "signedIn" ? state.token : null;
-
-  const load = useCallback(async () => {
-    if (!token || !id) return;
-    try {
-      const { club } = await fetchClub(token, id);
-      setClub(club);
-      setError(null);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) {
-        await signOut();
-        return;
-      }
-      setError(
-        e instanceof ApiError && e.code === "notFound"
-          ? "Такого клубу немає, або ти не його учасниця."
-          : e instanceof ApiError && e.code === "network"
-            ? "Немає зв'язку з сервером."
-            : "Не вдалося завантажити клуб.",
-      );
-    }
-  }, [token, id, signOut]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load();
-  }, [load]);
+  const fetcher = useCallback(
+    async (token: string) => (await fetchClub(token, id)).club,
+    [id],
+  );
+  const {
+    data: club,
+    setData: setClub,
+    stale,
+    error,
+  } = useCached<ClubDetail>(
+    id ? `club:${id}` : null,
+    fetcher,
+    "Не вдалося завантажити клуб.",
+    "Такого клубу немає, або ти не його учасниця.",
+  );
 
   if (state.status === "loading") {
     return (
@@ -72,6 +60,7 @@ export default function ClubScreen() {
       <Pressable onPress={() => router.back()} hitSlop={12} style={styles.back}>
         <Text style={styles.backText}>‹ Клуби</Text>
       </Pressable>
+      {stale ? <StaleNote at={stale} /> : null}
 
       {error ? (
         <View style={styles.center}>
