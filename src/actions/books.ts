@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db";
 import { findBooks, type OpenLibraryHit } from "@/lib/openlibrary";
 import { requireCurrentUser } from "@/lib/session";
 import {
+  applyNotes,
   applyRatingAndReview,
   applyReadingProgress,
   upsertUserBook,
@@ -197,19 +198,6 @@ export async function updateReadingProgress(
   return { ok: true };
 }
 
-/**
- * Ownership check helper — every book-action mutation needs to confirm
- * the UserBook row belongs to the calling user before touching it.
- */
-async function assertOwnsUserBook(userBookId: string, userId: string) {
-  const row = await prisma.userBook.findUnique({
-    where: { id: userBookId },
-    select: { userId: true },
-  });
-  if (!row || row.userId !== userId) return false;
-  return true;
-}
-
 export async function setRating(formData: FormData): Promise<ActionResult> {
   const user = await requireCurrentUser();
   const parsed = RatingSchema.safeParse({
@@ -295,20 +283,16 @@ export async function updateNotes(formData: FormData): Promise<ActionResult> {
     return { ok: false, error: firstMessage(parsed.error, dict, ["notes"]) };
   }
 
-  if (!(await assertOwnsUserBook(parsed.data.userBookId, user.id))) {
-    { const dict = await getDictionary(); return { ok: false, error: dict.books.notFound }; }
-  }
-
-  const notesText = parsed.data.notes?.trim() || null;
-  await prisma.userBook.update({
-    where: { id: parsed.data.userBookId },
-    data: {
-      notes: notesText,
-      notesUpdatedAt: notesText ? new Date() : null,
-    },
+  const result = await applyNotes({
+    userId: user.id,
+    userBookId: parsed.data.userBookId,
+    // The dialog always submits the box, so an empty one is notes the
+    // reader deleted.
+    notes: parsed.data.notes ?? "",
   });
-
-  revalidatePath("/books");
-  revalidatePath("/dashboard");
+  if (!result.ok) {
+    const dict = await getDictionary();
+    return { ok: false, error: dict.books.notFound };
+  }
   return { ok: true };
 }

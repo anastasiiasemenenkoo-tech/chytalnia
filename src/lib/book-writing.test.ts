@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { reviewPatch } from "@/lib/book-review";
+import { notesPatch, reviewPatch } from "@/lib/book-writing";
 
 const now = new Date("2026-11-29T10:00:00.000Z");
 
@@ -56,5 +56,29 @@ describe("reviewPatch", () => {
     const patch = reviewPatch({ rating: null, now });
     expect(patch.rating).toBeNull();
     expect("review" in patch).toBe(false);
+  });
+});
+
+describe("notesPatch", () => {
+  it("saves notes trimmed, with the time they were written", () => {
+    expect(notesPatch({ notes: "  Перечитати взимку.  ", now })).toEqual({
+      notes: "Перечитати взимку.",
+      notesUpdatedAt: now,
+    });
+  });
+
+  it("treats notes of spaces as no notes", () => {
+    expect(notesPatch({ notes: "   \n ", now })).toEqual({
+      notes: null,
+      notesUpdatedAt: null,
+    });
+  });
+
+  it("clears the timestamp when the notes are emptied", () => {
+    // Same trap as the review: notes deleted but still dated read as
+    // "edited just now" beside an empty box.
+    expect(notesPatch({ notes: "", now }).notesUpdatedAt).toBeNull();
+    expect(notesPatch({ notes: null, now }).notesUpdatedAt).toBeNull();
+    expect(notesPatch({ notes: undefined, now }).notes).toBeNull();
   });
 });

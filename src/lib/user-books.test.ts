@@ -13,7 +13,7 @@ vi.mock("@/actions/duels", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-const { applyRatingAndReview, applyReadingProgress, upsertUserBook } =
+const { applyNotes, applyRatingAndReview, applyReadingProgress, upsertUserBook } =
   await import("@/lib/user-books");
 
 const args = { userId: "u1", bookId: "b1" } as const;
@@ -258,5 +258,62 @@ describe("applyRatingAndReview", () => {
 
     expect(wrote().review).toBeNull();
     expect(wrote().reviewUpdatedAt).toBeNull();
+  });
+});
+
+describe("applyNotes", () => {
+  const args = { userId: "u1", userBookId: "ub1" } as const;
+
+  function wrote() {
+    return update.mock.calls[0][0].data as Record<string, unknown>;
+  }
+
+  beforeEach(() => {
+    findUnique.mockReset().mockResolvedValue({ userId: "u1" });
+    update.mockReset().mockResolvedValue({ id: "ub1" });
+  });
+
+  it("will not write to another reader's row", async () => {
+    // The column this touches is the one the privacy policy is about, so
+    // the ownership check matters here more than anywhere.
+    findUnique.mockResolvedValue({ userId: "someone-else" });
+
+    expect(await applyNotes({ ...args, notes: "Тихо" })).toEqual({
+      ok: false,
+      reason: "notFound",
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("answers a missing row exactly as it answers someone else's", async () => {
+    findUnique.mockResolvedValue(null);
+
+    expect(await applyNotes({ ...args, notes: "Тихо" })).toEqual({
+      ok: false,
+      reason: "notFound",
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("saves notes with the time they were written", async () => {
+    await applyNotes({ ...args, notes: "  Перечитати взимку.  " });
+
+    expect(wrote().notes).toBe("Перечитати взимку.");
+    expect(wrote().notesUpdatedAt).toBeInstanceOf(Date);
+  });
+
+  it("deletes notes the reader emptied", async () => {
+    await applyNotes({ ...args, notes: "   " });
+
+    expect(wrote().notes).toBeNull();
+    expect(wrote().notesUpdatedAt).toBeNull();
+  });
+
+  it("touches nothing but the notes", async () => {
+    // A rating, a review and a reading position are not this function's
+    // business, and an accidental key here would quietly wipe one.
+    await applyNotes({ ...args, notes: "Тихо" });
+
+    expect(Object.keys(wrote()).sort()).toEqual(["notes", "notesUpdatedAt"]);
   });
 });

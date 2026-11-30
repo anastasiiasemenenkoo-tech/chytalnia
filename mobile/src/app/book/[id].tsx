@@ -12,6 +12,7 @@ import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
+  NotesEditor,
   ProgressEditor,
   RatingStars,
   ReviewEditor,
@@ -215,11 +216,15 @@ function Detail({
         </Section>
       ) : null}
 
-      {book.notes ? (
-        <Section title="Нотатки" badge="Приватне">
+      {/* On every shelf, unlike the rest: a book you have not started is
+          exactly the sort of thing to leave yourself a note about, and the
+          web's notes dialog has no shelf condition either. */}
+      <Section title="Нотатки" badge="Приватне">
+        {book.notes ? (
           <Text style={styles.prose}>{book.notes}</Text>
-        </Section>
-      ) : null}
+        ) : null}
+        <NotesEditor book={book} token={token} onSaved={onSaved} />
+      </Section>
 
       <View style={styles.dates}>
         {added ? <Text style={styles.meta}>Додано {added}</Text> : null}

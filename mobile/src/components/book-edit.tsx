@@ -10,6 +10,7 @@ import {
 
 import {
   ApiError,
+  updateNotes,
   updateProgress,
   updateReview,
   type BookDetail,
@@ -42,6 +43,7 @@ const MESSAGES: Record<string, string> = {
   ratingInvalid: "Оцінка — від однієї зірки до п’яти.",
   reviewTooLong: "Відгук задовгий — до 2000 символів. Коротше — влучніше.",
   reviewNeedsRating: "Без зірок відгук не зарахується. Скільки їх?",
+  notesTooLong: "Нотатки задовгі — до 4000 символів.",
   notFound: "Такої книжки на твоїх полицях немає.",
   network: "Немає зв'язку з сервером.",
 };
@@ -284,6 +286,81 @@ export function ReviewEditor({
           : // Said before the request rather than after it: the rule itself
             // still lives on the server, this is only fair warning.
             "Спершу постав зірки — без них відгук не збережеться."}
+      </Text>
+
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+
+      <Buttons saving={saving} onSave={save} onCancel={() => setOpen(false)} />
+    </View>
+  );
+}
+
+/**
+ * The private notes.
+ *
+ * Same shape as the review editor on purpose — a reader should not have to
+ * learn two ways of writing something down — but it never asks for stars,
+ * and what it says about who can see it is the opposite.
+ */
+export function NotesEditor({
+  book,
+  token,
+  onSaved,
+}: {
+  book: BookDetail;
+  token: string;
+  onSaved: Saved;
+}) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function start() {
+    setDraft(book.notes ?? "");
+    setError(null);
+    setOpen(true);
+  }
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const { book: saved } = await updateNotes(token, book.id, draft);
+      setOpen(false);
+      onSaved(saved);
+    } catch (e) {
+      setError(message(e, "Не вдалося зберегти нотатки."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <Pressable onPress={start} hitSlop={8} style={styles.closed}>
+        <Text style={styles.action}>
+          {book.notes ? "Редагувати нотатки" : "Написати нотатки"}
+        </Text>
+      </Pressable>
+    );
+  }
+
+  return (
+    <View style={styles.panel}>
+      <TextInput
+        value={draft}
+        onChangeText={setDraft}
+        multiline
+        maxLength={4000}
+        editable={!saving}
+        placeholder="Усе, що хочеш запам'ятати…"
+        placeholderTextColor={C.placeholder}
+        style={[styles.input, styles.textarea]}
+      />
+
+      <Text style={styles.hint}>
+        Видно тільки тобі — ні клубам, ні іншим читачам.
       </Text>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}

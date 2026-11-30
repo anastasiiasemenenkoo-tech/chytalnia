@@ -1,24 +1,32 @@
 import { revalidatePath } from "next/cache";
 
 import { settleDuelsForFinishedBook } from "@/actions/duels";
-import { reviewPatch } from "@/lib/book-review";
+import { notesPatch, reviewPatch } from "@/lib/book-writing";
 import { prisma } from "@/lib/db";
 import { readingProgressVerdict } from "@/lib/reading-progress";
 import type { ShelfValue } from "@/lib/validators";
 
 /**
- * The pages a change to somebody's shelf can show up on.
+ * The reader's own pages.
  *
  * Called from server actions and from route handlers; in a handler it marks
  * the paths stale for their next visit rather than rebuilding them now,
  * which is what we want. Progress saved on the phone should not leave the
  * laptop showing page 210 of a book that is finished.
  */
-function revalidateShelves() {
+function revalidateOwnPages() {
   revalidatePath("/books");
   revalidatePath("/dashboard");
-  // A club page can show this reader's progress, rating and review for the
-  // book its members are reading.
+}
+
+/**
+ * The reader's own pages, plus the clubs that can show this book to others.
+ *
+ * Progress, a rating and a review are all things other members may see on a
+ * club page. Private notes are not, which is why they revalidate less.
+ */
+function revalidateShelves() {
+  revalidateOwnPages();
   revalidatePath("/clubs", "layout");
 }
 
@@ -166,5 +174,38 @@ export async function applyRatingAndReview(args: {
   });
 
   revalidateShelves();
+  return { ok: true };
+}
+
+/**
+ * Write the reader's private notes on a book.
+ *
+ * Deliberately narrower than its neighbours: notes appear on no page but
+ * this reader's own, so no club is revalidated. The privacy promise is kept
+ * by the queries that never fetch this column; this is the other half of
+ * it — not pushing it anywhere either.
+ */
+export async function applyNotes(args: {
+  userId: string;
+  userBookId: string;
+  notes: string | null | undefined;
+}): Promise<ReviewResult> {
+  const existing = await prisma.userBook.findUnique({
+    where: { id: args.userBookId },
+    select: { userId: true },
+  });
+
+  // An id is not permission to write to the row it names — and least of all
+  // to this column.
+  if (!existing || existing.userId !== args.userId) {
+    return { ok: false, reason: "notFound" };
+  }
+
+  await prisma.userBook.update({
+    where: { id: args.userBookId },
+    data: notesPatch({ notes: args.notes, now: new Date() }),
+  });
+
+  revalidateOwnPages();
   return { ok: true };
 }

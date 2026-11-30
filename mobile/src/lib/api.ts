@@ -227,3 +227,17 @@ export function updateReview(
     },
   );
 }
+
+/**
+ * Save the reader's private notes on a book.
+ *
+ * Simpler than the review: the notes box is the only writer, so what it
+ * sends is what the notes become — text saves, "" deletes. Fails with
+ * `notesTooLong` past four thousand characters, the web's own limit.
+ */
+export function updateNotes(token: string, id: string, notes: string) {
+  return call<{ book: BookDetail }>(
+    `/api/mobile/books/${encodeURIComponent(id)}/notes`,
+    { token, method: "PATCH", body: JSON.stringify({ notes }) },
+  );
+}
