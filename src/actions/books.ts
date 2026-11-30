@@ -1,19 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { randomUUID } from "node:crypto";
-
 import { getDictionary } from "@/i18n";
 import { firstMessage } from "@/i18n/validation";
 import { prisma } from "@/lib/db";
 import { findBooks, type OpenLibraryHit } from "@/lib/openlibrary";
 import { requireCurrentUser } from "@/lib/session";
 import {
+  addBookForReader,
   applyNotes,
   applyRatingAndReview,
   applyReadingProgress,
   applyShelf,
-  upsertUserBook,
 } from "@/lib/user-books";
 import {
   AddBookSchema,
@@ -55,18 +53,7 @@ export async function addBookToShelf(formData: FormData): Promise<ActionResult> 
     { const dict = await getDictionary(); return { ok: false, error: dict.books.invalidData }; }
   }
 
-  const { olid, title, author, coverUrl, shelf } = parsed.data;
-
-  const book = await prisma.book.upsert({
-    where: { olid },
-    update: { title, author, coverUrl: coverUrl || null },
-    create: { olid, title, author, coverUrl: coverUrl || null },
-  });
-
-  await upsertUserBook({ userId: user.id, bookId: book.id, shelf });
-
-  revalidatePath("/books");
-  revalidatePath("/dashboard");
+  await addBookForReader({ userId: user.id, ...parsed.data });
   return { ok: true };
 }
 
@@ -85,17 +72,10 @@ export async function manualAddBook(formData: FormData): Promise<ActionResult> {
     };
   }
 
-  const { title, author, shelf } = parsed.data;
-  const olid = `manual:${randomUUID()}`;
-
-  const book = await prisma.book.create({
-    data: { olid, title, author },
-  });
-
-  await upsertUserBook({ userId: user.id, bookId: book.id, shelf });
-
-  revalidatePath("/books");
-  revalidatePath("/dashboard");
+  // No `olid`, so `addBookForReader` mints one under `manual:` — the same
+  // path the phone takes when a reader types a book in rather than finding
+  // it.
+  await addBookForReader({ userId: user.id, ...parsed.data });
   return { ok: true };
 }
 

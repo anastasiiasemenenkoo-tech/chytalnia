@@ -96,9 +96,14 @@ export default function ShelvesScreen() {
           </Text>
           <Text style={styles.title}>Читальня</Text>
         </View>
-        <Pressable onPress={signOut} hitSlop={10}>
-          <Text style={styles.signOut}>Вийти</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable onPress={() => router.push("/add")} hitSlop={10}>
+            <Text style={styles.add}>+ Додати</Text>
+          </Pressable>
+          <Pressable onPress={signOut} hitSlop={10}>
+            <Text style={styles.signOut}>Вийти</Text>
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView
@@ -229,7 +234,9 @@ const styles = StyleSheet.create({
   },
   hello: { fontSize: 13, color: C.muted },
   title: { fontSize: 28, fontWeight: "700", color: C.ink },
-  signOut: { fontSize: 15, color: C.green, fontWeight: "600" },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 16 },
+  add: { fontSize: 15, color: C.green, fontWeight: "600" },
+  signOut: { fontSize: 15, color: C.muted },
   // A horizontal ScrollView inside a flex column grows to fill the column
   // unless told not to: the row of shelf pills stretched to half the screen
   // because nothing capped it. `flexGrow: 0` makes it as tall as its content,

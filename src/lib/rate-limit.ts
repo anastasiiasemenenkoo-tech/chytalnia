@@ -220,6 +220,15 @@ export const limits = {
   passwordResetSubmit: (address: string): Limit[] => [
     { bucket: "resetsubmit:addr", subject: address, max: 20, windowMs: HOUR },
   ],
+  /**
+   * Book search, which is a proxy to Open Library's API rather than to
+   * anything of ours. Generous enough that nobody typing finds it, tight
+   * enough that a script with a valid token cannot make this app somebody
+   * else's traffic problem.
+   */
+  bookSearch: (userId: string): Limit[] => [
+    { bucket: "booksearch:user", subject: userId, max: 60, windowMs: 15 * MINUTE },
+  ],
   emailChange: (userId: string): Limit[] => [
     // Two letters each: one to the new address, one telling the old.
     { bucket: "emailchange:user", subject: userId, max: 5, windowMs: HOUR },

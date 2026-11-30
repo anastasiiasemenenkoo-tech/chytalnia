@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { revalidatePath } from "next/cache";
 
 import { settleDuelsForFinishedBook } from "@/actions/duels";
@@ -257,4 +259,58 @@ export async function applyShelf(args: {
   // club page shows about its members.
   revalidateShelves();
   return { ok: true };
+}
+
+/**
+ * Put a book on a reader's shelf, finding or creating the book itself.
+ *
+ * Two ways in, one function. With an `olid` the book is Open Library's, and
+ * the record is upserted under it — two readers adding the same book share
+ * one row, and a title that has since been corrected upstream is corrected
+ * here. Without one the reader typed it in, and it gets an id of its own
+ * under `manual:` so it can never collide with a catalogue entry or be
+ * merged into one by accident.
+ *
+ * The shelving itself, including the finish date, goes through
+ * `upsertUserBook` either way.
+ */
+export async function addBookForReader(args: {
+  userId: string;
+  /** Open Library's id, or absent for a book the reader typed in. */
+  olid?: string;
+  title: string;
+  author: string;
+  coverUrl?: string | null;
+  shelf: ShelfValue;
+}): Promise<{ userBookId: string }> {
+  const cover = args.coverUrl?.trim() || null;
+
+  const book = args.olid
+    ? await prisma.book.upsert({
+        where: { olid: args.olid },
+        update: { title: args.title, author: args.author, coverUrl: cover },
+        create: {
+          olid: args.olid,
+          title: args.title,
+          author: args.author,
+          coverUrl: cover,
+        },
+      })
+    : await prisma.book.create({
+        data: {
+          olid: `manual:${randomUUID()}`,
+          title: args.title,
+          author: args.author,
+          coverUrl: cover,
+        },
+      });
+
+  const userBook = await upsertUserBook({
+    userId: args.userId,
+    bookId: book.id,
+    shelf: args.shelf,
+  });
+
+  revalidateOwnPages();
+  return { userBookId: userBook.id };
 }

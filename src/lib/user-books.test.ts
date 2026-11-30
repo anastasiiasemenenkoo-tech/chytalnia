@@ -4,9 +4,14 @@ const findUnique = vi.fn();
 const upsert = vi.fn();
 const update = vi.fn();
 const settle = vi.fn();
+const bookUpsert = vi.fn();
+const bookCreate = vi.fn();
 
 vi.mock("@/lib/db", () => ({
-  prisma: { userBook: { findUnique, upsert, update } },
+  prisma: {
+    userBook: { findUnique, upsert, update },
+    book: { upsert: bookUpsert, create: bookCreate },
+  },
 }));
 vi.mock("@/actions/duels", () => ({
   settleDuelsForFinishedBook: settle,
@@ -14,6 +19,7 @@ vi.mock("@/actions/duels", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 const {
+  addBookForReader,
   applyNotes,
   applyRatingAndReview,
   applyReadingProgress,
@@ -405,5 +411,69 @@ describe("applyShelf", () => {
       expect(wrote().finishedAt).toBeNull();
       expect(settle).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("addBookForReader", () => {
+  const typed = {
+    userId: "u1",
+    title: "  Місто  ",
+    author: "  Валер'ян Підмогильний  ",
+    shelf: "READING",
+  } as const;
+
+  beforeEach(() => {
+    findUnique.mockReset().mockResolvedValue(null);
+    upsert.mockReset().mockResolvedValue({ id: "ub1" });
+    bookUpsert.mockReset().mockResolvedValue({ id: "b1" });
+    bookCreate.mockReset().mockResolvedValue({ id: "b1" });
+    settle.mockReset();
+  });
+
+  it("finds a catalogue book by its Open Library id", async () => {
+    await addBookForReader({ ...typed, olid: "/works/OL123W" });
+
+    // Upsert, not create: two readers adding the same book share one row.
+    expect(bookUpsert).toHaveBeenCalled();
+    expect(bookUpsert.mock.calls[0][0].where).toEqual({
+      olid: "/works/OL123W",
+    });
+    expect(bookCreate).not.toHaveBeenCalled();
+  });
+
+  it("gives a hand-typed book an id of its own", async () => {
+    await addBookForReader(typed);
+
+    // Never an upsert without an olid: two readers typing "Місто" must not
+    // be merged into one row, and neither must a hand-typed book and the
+    // catalogue entry it half resembles.
+    expect(bookUpsert).not.toHaveBeenCalled();
+    const created = bookCreate.mock.calls[0][0].data as { olid: string };
+    expect(created.olid.startsWith("manual:")).toBe(true);
+  });
+
+  it("gives every hand-typed book a different id", async () => {
+    await addBookForReader(typed);
+    await addBookForReader(typed);
+
+    const [first, second] = bookCreate.mock.calls.map(
+      (c) => (c[0].data as { olid: string }).olid,
+    );
+    expect(first).not.toEqual(second);
+  });
+
+  it("stores a cover of empty string as no cover", async () => {
+    // The web's form sends "" for a book Open Library has no cover for,
+    // and an empty string in that column would render as a broken image.
+    await addBookForReader({ ...typed, olid: "/works/OL1W", coverUrl: "  " });
+
+    expect(bookUpsert.mock.calls[0][0].create.coverUrl).toBeNull();
+  });
+
+  it("shelves the book it found or made", async () => {
+    const result = await addBookForReader({ ...typed, olid: "/works/OL1W" });
+
+    expect(upsert).toHaveBeenCalled();
+    expect(result).toEqual({ userBookId: "ub1" });
   });
 });

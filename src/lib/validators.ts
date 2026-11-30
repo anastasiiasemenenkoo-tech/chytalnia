@@ -81,17 +81,56 @@ export const ShelfEnum = z.enum(
 );
 export type ShelfValue = z.infer<typeof ShelfEnum>;
 
+/**
+ * A book's title and author, however it arrives.
+ *
+ * Written once and composed below, so the three ways a book can be added —
+ * from the catalogue, by hand on the web, or from the phone — cannot
+ * disagree about what counts as a title.
+ */
+// The key goes on the type check as well as the length one. A form always
+// posts a string, even an empty one, so only `min` ever fired — but a JSON
+// client can leave the field out altogether, and that answered in Zod's
+// English until the key was given here too.
+const bookTitle = z
+  .string("titleRequired")
+  .trim()
+  .min(1, "titleRequired")
+  .max(300, "titleTooLong");
+const bookAuthor = z
+  .string("authorRequired")
+  .trim()
+  .min(1, "authorRequired")
+  .max(300, "authorTooLong");
+
 export const AddBookSchema = z.object({
   olid: z.string().trim().min(1).max(120),
-  title: z.string().trim().min(1).max(300),
-  author: z.string().trim().min(1).max(300),
+  title: bookTitle,
+  author: bookAuthor,
   coverUrl: CoverUrl,
   shelf: ShelfEnum,
 });
 
 export const ManualAddBookSchema = z.object({
-  title: z.string().trim().min(1, "titleRequired").max(300, "titleTooLong"),
-  author: z.string().trim().min(1, "authorRequired").max(300, "authorTooLong"),
+  title: bookTitle,
+  author: bookAuthor,
+  shelf: ShelfEnum,
+});
+
+/**
+ * What a JSON client sends to put a book on a shelf.
+ *
+ * One shape for both ways in, because a PATCH-shaped API has no reason to
+ * split them: an `olid` means Open Library's record for the book, and no
+ * `olid` means the reader typed it in themselves and the server mints one.
+ * The web needs two actions for this only because a form must post to one
+ * place.
+ */
+export const MobileAddBookSchema = z.object({
+  olid: z.string().trim().min(1).max(120).optional(),
+  title: bookTitle,
+  author: bookAuthor,
+  coverUrl: CoverUrl,
   shelf: ShelfEnum,
 });
 

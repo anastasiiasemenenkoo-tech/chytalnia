@@ -255,3 +255,52 @@ export function updateShelf(token: string, id: string, shelf: Shelf) {
     { token, method: "PATCH", body: JSON.stringify({ shelf }) },
   );
 }
+
+/** A book as Open Library describes it, before it is on any shelf. */
+export type SearchHit = {
+  olid: string;
+  title: string;
+  author: string;
+  coverUrl: string | null;
+};
+
+/**
+ * Search the catalogue.
+ *
+ * `searchedAs` is the name the results were actually found under, when a
+ * Cyrillic query found nothing and was retried in English. The screen says
+ * so out loud rather than showing books under a title nobody asked for.
+ *
+ * Fails with `tooManySearches` when the reader has been at it too hard —
+ * this endpoint is a proxy to somebody else's API, and it is rate limited.
+ */
+export function searchBooks(token: string, query: string) {
+  return call<{ hits: SearchHit[]; searchedAs: string | null }>(
+    `/api/mobile/search?q=${encodeURIComponent(query)}`,
+    { token },
+  );
+}
+
+/**
+ * Put a book on a shelf.
+ *
+ * With an `olid` it is a catalogue book; without one the reader typed it in
+ * and the server gives it an id of its own. A book already on a shelf moves
+ * rather than doubling, and keeps the date it was finished on.
+ */
+export function addBook(
+  token: string,
+  book: {
+    olid?: string;
+    title: string;
+    author: string;
+    coverUrl?: string | null;
+    shelf: Shelf;
+  },
+) {
+  return call<{ book: BookDetail }>("/api/mobile/books", {
+    token,
+    method: "POST",
+    body: JSON.stringify({ ...book, coverUrl: book.coverUrl ?? "" }),
+  });
+}
