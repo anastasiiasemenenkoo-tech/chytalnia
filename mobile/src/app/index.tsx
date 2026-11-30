@@ -106,6 +106,15 @@ export default function ShelvesScreen() {
         </View>
       </View>
 
+      <View style={styles.elsewhere}>
+        <Pressable onPress={() => router.push("/clubs")} hitSlop={10}>
+          <Text style={styles.elsewhereLink}>Клуби</Text>
+        </Pressable>
+        <Pressable onPress={() => router.push("/duels")} hitSlop={10}>
+          <Text style={styles.elsewhereLink}>Дуелі</Text>
+        </Pressable>
+      </View>
+
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -235,6 +244,13 @@ const styles = StyleSheet.create({
   hello: { fontSize: 13, color: C.muted },
   title: { fontSize: 28, fontWeight: "700", color: C.ink },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 16 },
+  elsewhere: {
+    flexDirection: "row",
+    gap: 20,
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+  },
+  elsewhereLink: { fontSize: 15, color: C.green, fontWeight: "600" },
   add: { fontSize: 15, color: C.green, fontWeight: "600" },
   signOut: { fontSize: 15, color: C.muted },
   // A horizontal ScrollView inside a flex column grows to fill the column

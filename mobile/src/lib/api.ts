@@ -304,3 +304,113 @@ export function addBook(
     body: JSON.stringify({ ...book, coverUrl: book.coverUrl ?? "" }),
   });
 }
+
+export type ClubBook = {
+  id: string;
+  title: string;
+  author: string;
+  coverUrl: string | null;
+};
+
+export type ClubSummary = {
+  id: string;
+  name: string;
+  role: "OWNER" | "MEMBER";
+  members: number;
+  book: ClubBook | null;
+};
+
+export type ClubMember = {
+  id: string;
+  name: string | null;
+  role: "OWNER" | "MEMBER";
+  isOwner: boolean;
+  isYou: boolean;
+  progress: {
+    shelf: Shelf;
+    pagesRead: number | null;
+    totalPages: number | null;
+  } | null;
+};
+
+export type ClubComment = {
+  id: string;
+  body: string;
+  createdAt: string;
+  parentId: string | null;
+  author: { id: string; name: string | null };
+  isYours: boolean;
+};
+
+export type ClubDetail = {
+  id: string;
+  name: string;
+  description: string | null;
+  book: ClubBook | null;
+  members: ClubMember[];
+  comments: ClubComment[];
+};
+
+export type DuelStatus =
+  | "PENDING"
+  | "ACTIVE"
+  | "DECLINED"
+  | "CANCELLED"
+  | "FINISHED";
+
+export type Duel = {
+  id: string;
+  status: DuelStatus;
+  createdAt: string;
+  wonAt: string | null;
+  winnerId: string | null;
+  challenger: { id: string; name: string | null };
+  opponent: { id: string; name: string | null };
+  club: { id: string; name: string };
+  book: ClubBook;
+  /** You are the one who was challenged, so answering is yours to do. */
+  youAreOpponent: boolean;
+  youWon: boolean;
+};
+
+/** The clubs this reader belongs to. Joining one is still web-only. */
+export function fetchClubs(token: string) {
+  return call<{ clubs: ClubSummary[] }>("/api/mobile/clubs", { token });
+}
+
+/** One club. A club the reader is not in answers 404, like one that is not there. */
+export function fetchClub(token: string, id: string) {
+  return call<{ club: ClubDetail }>(
+    `/api/mobile/clubs/${encodeURIComponent(id)}`,
+    { token },
+  );
+}
+
+/** Say something in a club; answers with the club as it now reads. */
+export function postComment(
+  token: string,
+  clubId: string,
+  body: string,
+  parentId?: string | null,
+) {
+  return call<{ club: ClubDetail }>(
+    `/api/mobile/clubs/${encodeURIComponent(clubId)}/comments`,
+    {
+      token,
+      method: "POST",
+      body: JSON.stringify({ body, parentId: parentId ?? "" }),
+    },
+  );
+}
+
+export function fetchDuels(token: string) {
+  return call<{ duels: Duel[] }>("/api/mobile/duels", { token });
+}
+
+/** Accept or decline a challenge; answers with every duel, freshly read. */
+export function answerDuel(token: string, id: string, accept: boolean) {
+  return call<{ status: "ACTIVE" | "DECLINED"; duels: Duel[] }>(
+    `/api/mobile/duels/${encodeURIComponent(id)}/respond`,
+    { token, method: "POST", body: JSON.stringify({ accept }) },
+  );
+}

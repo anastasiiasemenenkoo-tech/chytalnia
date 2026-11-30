@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { getDictionary } from "@/i18n";
 import { firstMessage } from "@/i18n/validation";
+import { addClubComment } from "@/lib/clubs";
 import { prisma } from "@/lib/db";
 import { requireCurrentUser } from "@/lib/session";
 import { ClubCommentSchema, DeleteClubCommentSchema } from "@/lib/validators";
@@ -21,34 +22,21 @@ export async function postClubComment(formData: FormData): Promise<ActionResult>
     return { ok: false, error: firstMessage(parsed.error, dict, ["body"]) };
   }
 
-  const membership = await prisma.clubMembership.findUnique({
-    where: {
-      userId_clubId: { userId: user.id, clubId: parsed.data.clubId },
-    },
+  const result = await addClubComment({
+    userId: user.id,
+    clubId: parsed.data.clubId,
+    body: parsed.data.body,
+    parentId: parsed.data.parentId,
   });
-  if (!membership) return { ok: false, error: dict.clubs.mustJoinToComment };
-
-  const parentId = parsed.data.parentId || null;
-  if (parentId) {
-    const parent = await prisma.clubComment.findUnique({
-      where: { id: parentId },
-      select: { clubId: true, parentId: true },
-    });
-    if (!parent || parent.clubId !== parsed.data.clubId || parent.parentId !== null) {
-      return { ok: false, error: dict.clubs.commentNotFound };
-    }
+  if (!result.ok) {
+    return {
+      ok: false,
+      error: {
+        notMember: dict.clubs.mustJoinToComment,
+        commentNotFound: dict.clubs.commentNotFound,
+      }[result.reason],
+    };
   }
-
-  await prisma.clubComment.create({
-    data: {
-      clubId: parsed.data.clubId,
-      authorId: user.id,
-      parentId,
-      body: parsed.data.body,
-    },
-  });
-
-  revalidatePath(`/clubs/${parsed.data.clubId}`);
   return { ok: true };
 }
 

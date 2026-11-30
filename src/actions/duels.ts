@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getDictionary } from "@/i18n";
+import { answerDuel } from "@/lib/clubs";
 import { prisma } from "@/lib/db";
 import { requireCurrentUser } from "@/lib/session";
 import { ChallengeToDuelSchema, DuelIdSchema } from "@/lib/validators";
@@ -105,28 +106,24 @@ export async function respondToDuel(
 
   const accept = formData.get("accept") === "true";
 
-  const duel = await prisma.readingDuel.findUnique({
-    where: { id: parsed.data.duelId },
-    select: { opponentId: true, status: true, clubId: true },
+  // The three guards and the write live in `answerDuel`, because the phone
+  // answers challenges through `/api/mobile/duels` and "whose challenge is
+  // this, and has it been answered already" must be one rule.
+  const result = await answerDuel({
+    userId: user.id,
+    duelId: parsed.data.duelId,
+    accept,
   });
-  if (!duel) return { ok: false, error: dict.duels.notFound };
-  if (duel.opponentId !== user.id) {
-    return { ok: false, error: dict.duels.notYoursToAnswer };
+  if (!result.ok) {
+    return {
+      ok: false,
+      error: {
+        notFound: dict.duels.notFound,
+        notYours: dict.duels.notYoursToAnswer,
+        alreadyAnswered: dict.duels.alreadyAnswered,
+      }[result.reason],
+    };
   }
-  if (duel.status !== "PENDING") {
-    return { ok: false, error: dict.duels.alreadyAnswered };
-  }
-
-  await prisma.readingDuel.update({
-    where: { id: parsed.data.duelId },
-    data: {
-      status: accept ? "ACTIVE" : "DECLINED",
-      respondedAt: new Date(),
-    },
-  });
-
-  revalidatePath("/duels");
-  revalidatePath(`/clubs/${duel.clubId}`);
   return { ok: true };
 }
 
