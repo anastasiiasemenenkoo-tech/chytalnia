@@ -1,6 +1,7 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { readCache } from "@/lib/cache";
 import { useSessionContext } from "@/lib/session-context";
 import {
   ApiError,
@@ -10,6 +11,7 @@ import {
   updateShelf,
   type BookDetail,
   type Shelf,
+  type ShelfBook,
 } from "@/lib/api";
 
 /**
@@ -278,4 +280,115 @@ export function useQueue() {
   }, [reader, token]);
 
   return { pending, sync };
+}
+
+/**
+ * The same edits, laid over a shelf's list.
+ *
+ * Without this the counter in the header said a change was waiting while
+ * the row underneath it showed the old number — true, and useless. A page
+ * count ticked off in a tunnel belongs in the list it was ticked off from.
+ *
+ * A book moved to another shelf leaves this one. Bringing it back on the
+ * shelf it moved *to* is the other half, and it needs a row this list has
+ * never seen, so it lives in `usePendingRows` where there is somewhere to
+ * read one from.
+ */
+export function applyToList(
+  shelf: Shelf,
+  rows: ShelfBook[],
+  pending: Entry[],
+): ShelfBook[] {
+  if (pending.length === 0) return rows;
+
+  const movedAway = new Set(
+    pending
+      .filter((e) => e.edit.kind === "shelf" && e.edit.shelf !== shelf)
+      .map((e) => e.bookId),
+  );
+
+  return rows
+    .filter((row) => !movedAway.has(row.id))
+    .map((row) => {
+      let next = row;
+      for (const entry of pending) {
+        if (entry.bookId !== row.id) continue;
+        if (entry.edit.kind === "progress") {
+          next = {
+            ...next,
+            pagesRead: entry.edit.pagesRead,
+            totalPages: entry.edit.totalPages,
+          };
+        } else if (entry.edit.kind === "review") {
+          next = { ...next, rating: entry.edit.rating };
+        }
+        // Notes do not show in a list, and a shelf edit landing on this
+        // shelf means the book stays exactly where it is.
+      }
+      return next;
+    });
+}
+
+/** A book's detail, cut down to what a shelf row needs. */
+function asRow(book: BookDetail): ShelfBook {
+  return {
+    id: book.id,
+    shelf: book.shelf,
+    addedAt: book.addedAt,
+    finishedAt: book.finishedAt,
+    pagesRead: book.pagesRead,
+    totalPages: book.totalPages,
+    rating: book.rating,
+    book: book.book,
+  };
+}
+
+/**
+ * Books that belong on this shelf only because of an edit not yet sent.
+ *
+ * Their rows come from the detail cache — the book screen is where a shelf
+ * is changed, so by the time there is a pending move there is a cached
+ * copy of the book to build a row from. Where there is not, the book
+ * simply appears when the queue lands; better a late row than an invented
+ * one.
+ */
+export function usePendingRows(shelf: Shelf, present: string[]): ShelfBook[] {
+  const { state } = useSessionContext();
+  const reader = state.status === "signedIn" ? state.reader.id : null;
+  const pending = usePending();
+  const [rows, setRows] = useState<ShelfBook[]>([]);
+
+  const wanted = pending
+    .filter((e) => e.edit.kind === "shelf" && e.edit.shelf === shelf)
+    .map((e) => e.bookId)
+    .filter((id) => !present.includes(id));
+  const key = wanted.join(",");
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!reader || wanted.length === 0) {
+        if (!cancelled) setRows([]);
+        return;
+      }
+      const found: ShelfBook[] = [];
+      for (const id of wanted) {
+        const cached = await readCache<BookDetail>(reader, `book:${id}`);
+        if (!cached) continue;
+        const withEdits = pending
+          .filter((e) => e.bookId === id)
+          .reduce((acc, e) => applyLocally(acc, e.edit), cached.data);
+        found.push(asRow(withEdits));
+      }
+      if (!cancelled) setRows(found);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // `key` stands for the list of ids: an array literal would be a new
+    // value every render and this effect would never stop running.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reader, key, shelf]);
+
+  return rows;
 }

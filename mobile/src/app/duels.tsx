@@ -65,11 +65,11 @@ export default function DuelsScreen() {
       <Text style={styles.subtitle}>Хто перший дочитає — той і виграв.</Text>
       {stale ? <StaleNote at={stale} /> : null}
 
-      {duels === null ? (
+      {duels === null && !error ? (
         <View style={styles.center}>
           <ActivityIndicator />
         </View>
-      ) : duels.length === 0 ? (
+      ) : (duels?.length ?? 0) === 0 ? (
         <Text style={styles.empty}>
           {error ??
             "Жодної дуелі. Найкращі суперники — ті, кого ще не викликано."}

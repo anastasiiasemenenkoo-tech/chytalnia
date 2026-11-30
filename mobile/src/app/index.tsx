@@ -21,7 +21,7 @@ import {
   type Shelf,
   type ShelfBook,
 } from "@/lib/api";
-import { useQueue } from "@/lib/queue";
+import { applyToList, usePendingRows, useQueue } from "@/lib/queue";
 import { useSessionContext } from "@/lib/session-context";
 import { C } from "@/lib/theme";
 import { useCached } from "@/lib/use-cached";
@@ -43,6 +43,17 @@ export default function ShelvesScreen() {
   );
 
   const { pending, sync } = useQueue();
+
+  // What the server last said, with everything still waiting to be sent
+  // laid over it — a page count ticked off in a tunnel belongs in the list
+  // it was ticked off from, and a book moved off this shelf should stop
+  // being on it.
+  const fetched = books ?? [];
+  const extras = usePendingRows(
+    shelf,
+    fetched.map((row) => row.id),
+  );
+  const shown = [...extras, ...applyToList(shelf, fetched, pending)];
 
   // Reloaded on focus, not only on mount. Progress saved on the book screen
   // changes the numbers on this one, and coming back to a page count that is
@@ -136,13 +147,17 @@ export default function ShelvesScreen() {
       ) : null}
       {stale ? <StaleNote at={stale} /> : null}
 
-      {books === null ? (
+      {/* The spinner is for waiting, not for failing. A shelf never opened
+          while online has nothing cached, and without `!error` here it span
+          forever on a train instead of saying so — and hid the row that was
+          waiting to be sent. */}
+      {books === null && !error ? (
         <View style={styles.center}>
           <ActivityIndicator />
         </View>
       ) : (
         <FlatList
-          data={books}
+          data={shown}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}
           refreshControl={

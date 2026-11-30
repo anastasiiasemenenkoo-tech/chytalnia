@@ -52,13 +52,13 @@ export default function ClubsScreen() {
       <Text style={styles.title}>Клуби</Text>
       {stale ? <StaleNote at={stale} /> : null}
 
-      {clubs === null ? (
+      {clubs === null && !error ? (
         <View style={styles.center}>
           <ActivityIndicator />
         </View>
       ) : (
         <FlatList
-          data={clubs}
+          data={clubs ?? []}
           keyExtractor={(club) => club.id}
           contentContainerStyle={styles.list}
           ListEmptyComponent={
