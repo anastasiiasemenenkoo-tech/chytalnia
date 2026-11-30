@@ -16,8 +16,9 @@ import {
   ProgressEditor,
   RatingStars,
   ReviewEditor,
+  ShelfPicker,
 } from "@/components/book-edit";
-import { ApiError, fetchBook, SHELF_LABELS, type BookDetail } from "@/lib/api";
+import { ApiError, fetchBook, type BookDetail } from "@/lib/api";
 import { formatDate, percentRead } from "@/lib/format";
 import { useSessionContext } from "@/lib/session-context";
 import { C } from "@/lib/theme";
@@ -151,11 +152,15 @@ function Detail({
         <View style={styles.headText}>
           <Text style={styles.title}>{book.book.title}</Text>
           <Text style={styles.author}>{book.book.author}</Text>
-          <View style={styles.shelfPill}>
-            <Text style={styles.shelfPillText}>{SHELF_LABELS[book.shelf]}</Text>
-          </View>
         </View>
       </View>
+
+      {/* First, and no longer a label under the author: which shelf a book
+          is on is the thing most likely to change while holding the phone,
+          and the four pills say what it is as plainly as the one did. */}
+      <Section title="Полиця">
+        <ShelfPicker book={book} token={token} onSaved={onSaved} />
+      </Section>
 
       {trackable || pct !== null ? (
         <Section title="Прогрес читання">
@@ -274,15 +279,6 @@ const styles = StyleSheet.create({
   headText: { flex: 1, gap: 6 },
   title: { fontSize: 22, fontWeight: "700", color: C.ink, lineHeight: 28 },
   author: { fontSize: 15, color: C.muted },
-  shelfPill: {
-    alignSelf: "flex-start",
-    backgroundColor: C.pill,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    marginTop: 2,
-  },
-  shelfPillText: { fontSize: 13, color: C.pillText, fontWeight: "500" },
   section: { gap: 8 },
   sectionHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   sectionTitle: {

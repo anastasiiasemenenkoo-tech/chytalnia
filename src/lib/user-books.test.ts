@@ -13,8 +13,13 @@ vi.mock("@/actions/duels", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-const { applyNotes, applyRatingAndReview, applyReadingProgress, upsertUserBook } =
-  await import("@/lib/user-books");
+const {
+  applyNotes,
+  applyRatingAndReview,
+  applyReadingProgress,
+  applyShelf,
+  upsertUserBook,
+} = await import("@/lib/user-books");
 
 const args = { userId: "u1", bookId: "b1" } as const;
 
@@ -315,5 +320,90 @@ describe("applyNotes", () => {
     await applyNotes({ ...args, notes: "Тихо" });
 
     expect(Object.keys(wrote()).sort()).toEqual(["notes", "notesUpdatedAt"]);
+  });
+});
+
+describe("applyShelf", () => {
+  const args = { userId: "u1", userBookId: "ub1" } as const;
+  const real = new Date("2026-02-14T10:00:00.000Z");
+
+  function wrote() {
+    return update.mock.calls[0][0].data as {
+      shelf: string;
+      finishedAt: Date | null;
+    };
+  }
+
+  beforeEach(() => {
+    findUnique.mockReset().mockResolvedValue({
+      userId: "u1",
+      bookId: "b1",
+      finishedAt: null,
+    });
+    update.mockReset().mockResolvedValue({ id: "ub1" });
+    settle.mockReset();
+  });
+
+  it("will not move another reader's book", async () => {
+    findUnique.mockResolvedValue({
+      userId: "someone-else",
+      bookId: "b1",
+      finishedAt: null,
+    });
+
+    expect(await applyShelf({ ...args, shelf: "READ" })).toEqual({
+      ok: false,
+      reason: "notFound",
+    });
+    expect(update).not.toHaveBeenCalled();
+    expect(settle).not.toHaveBeenCalled();
+  });
+
+  it("answers a missing row exactly as it answers someone else's", async () => {
+    findUnique.mockResolvedValue(null);
+
+    expect(await applyShelf({ ...args, shelf: "READ" })).toEqual({
+      ok: false,
+      reason: "notFound",
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("stamps a book finished and settles the duel", async () => {
+    await applyShelf({ ...args, shelf: "READ" });
+
+    expect(wrote().shelf).toBe("READ");
+    expect(wrote().finishedAt).toBeInstanceOf(Date);
+    expect(settle).toHaveBeenCalledWith("u1", "b1");
+  });
+
+  it("keeps the date a book was actually finished on", async () => {
+    findUnique.mockResolvedValue({
+      userId: "u1",
+      bookId: "b1",
+      finishedAt: real,
+    });
+
+    await applyShelf({ ...args, shelf: "READ" });
+
+    expect(wrote().finishedAt).toEqual(real);
+  });
+
+  it("takes the date away when the book leaves the read shelf", async () => {
+    findUnique.mockResolvedValue({
+      userId: "u1",
+      bookId: "b1",
+      finishedAt: real,
+    });
+
+    for (const shelf of ["READING", "WANT_TO_READ", "ABANDONED"] as const) {
+      update.mockClear();
+      settle.mockClear();
+      await applyShelf({ ...args, shelf });
+      // Abandoned books must stay out of the yearly goal, which counts rows
+      // with a finish date.
+      expect(wrote().finishedAt).toBeNull();
+      expect(settle).not.toHaveBeenCalled();
+    }
   });
 });

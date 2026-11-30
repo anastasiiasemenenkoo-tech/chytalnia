@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
 
-import { settleDuelsForFinishedBook } from "@/actions/duels";
 import { getDictionary } from "@/i18n";
 import { firstMessage } from "@/i18n/validation";
 import { prisma } from "@/lib/db";
@@ -13,6 +12,7 @@ import {
   applyNotes,
   applyRatingAndReview,
   applyReadingProgress,
+  applyShelf,
   upsertUserBook,
 } from "@/lib/user-books";
 import {
@@ -107,32 +107,18 @@ export async function moveBookToShelf(formData: FormData): Promise<ActionResult>
   });
   if (!parsed.success) { const dict = await getDictionary(); return { ok: false, error: dict.books.invalidData }; }
 
-  const existing = await prisma.userBook.findUnique({
-    where: { id: parsed.data.userBookId },
-    select: { userId: true, bookId: true, finishedAt: true },
+  // The finish date and the duels a finish settles live in `applyShelf`,
+  // because the phone moves books between shelves too and the two must not
+  // drift apart.
+  const result = await applyShelf({
+    userId: user.id,
+    userBookId: parsed.data.userBookId,
+    shelf: parsed.data.shelf,
   });
-  if (!existing || existing.userId !== user.id) {
-    { const dict = await getDictionary(); return { ok: false, error: dict.books.notFound }; }
+  if (!result.ok) {
+    const dict = await getDictionary();
+    return { ok: false, error: dict.books.notFound };
   }
-
-  // Shelving a book as READ that already carries a finish date keeps it:
-  // picking READ a second time, or coming back after an import, shouldn't
-  // rewrite the year it was actually read in.
-  const finishedAt =
-    parsed.data.shelf === "READ"
-      ? (existing.finishedAt ?? new Date())
-      : null;
-  await prisma.userBook.update({
-    where: { id: parsed.data.userBookId },
-    data: { shelf: parsed.data.shelf, finishedAt },
-  });
-
-  if (parsed.data.shelf === "READ") {
-    await settleDuelsForFinishedBook(user.id, existing.bookId);
-  }
-
-  revalidatePath("/books");
-  revalidatePath("/dashboard");
   return { ok: true };
 }
 

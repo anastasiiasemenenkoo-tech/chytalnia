@@ -10,10 +10,14 @@ import {
 
 import {
   ApiError,
+  SHELF_LABELS,
+  SHELVES,
   updateNotes,
   updateProgress,
   updateReview,
+  updateShelf,
   type BookDetail,
+  type Shelf,
 } from "@/lib/api";
 import { C } from "@/lib/theme";
 
@@ -44,12 +48,78 @@ const MESSAGES: Record<string, string> = {
   reviewTooLong: "Відгук задовгий — до 2000 символів. Коротше — влучніше.",
   reviewNeedsRating: "Без зірок відгук не зарахується. Скільки їх?",
   notesTooLong: "Нотатки задовгі — до 4000 символів.",
+  shelfInvalid: "Такої полиці немає. Обери одну зі списку.",
   notFound: "Такої книжки на твоїх полицях немає.",
   network: "Немає зв'язку з сервером.",
 };
 
 function message(error: unknown, fallback: string): string {
   return (error instanceof ApiError ? MESSAGES[error.code] : null) ?? fallback;
+}
+
+/**
+ * The four shelves, with the book's own one filled in.
+ *
+ * Tapping another moves the book there and then — no confirm step, because
+ * nothing here is lost by a wrong tap: the next tap puts it back. The one
+ * thing that is not reversible, the date a book was finished, is kept by
+ * the server precisely so that a round trip through the wrong shelf does
+ * not cost it.
+ */
+export function ShelfPicker({
+  book,
+  token,
+  onSaved,
+}: {
+  book: BookDetail;
+  token: string;
+  onSaved: Saved;
+}) {
+  const [saving, setSaving] = useState<Shelf | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function move(shelf: Shelf) {
+    if (saving || shelf === book.shelf) return;
+    setSaving(shelf);
+    setError(null);
+    try {
+      const { book: saved } = await updateShelf(token, book.id, shelf);
+      onSaved(saved);
+    } catch (e) {
+      setError(message(e, "Не вдалося перекласти книжку."));
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <View style={styles.shelfBlock}>
+      <View style={styles.shelves}>
+        {SHELVES.map((shelf) => {
+          const current = shelf === book.shelf;
+          return (
+            <Pressable
+              key={shelf}
+              onPress={() => move(shelf)}
+              disabled={saving !== null}
+              style={[
+                styles.shelfPill,
+                current && styles.shelfPillOn,
+                saving === shelf && styles.busy,
+              ]}
+            >
+              <Text
+                style={[styles.shelfText, current && styles.shelfTextOn]}
+              >
+                {SHELF_LABELS[shelf]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
+  );
 }
 
 export function ProgressEditor({
@@ -459,6 +529,17 @@ const styles = StyleSheet.create({
   busy: { opacity: 0.6 },
   buttonText: { color: C.paper, fontSize: 15, fontWeight: "600" },
   cancel: { fontSize: 15, color: C.muted },
+  shelfBlock: { gap: 6 },
+  shelves: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  shelfPill: {
+    backgroundColor: C.pill,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  shelfPillOn: { backgroundColor: C.green },
+  shelfText: { fontSize: 14, color: C.pillText, fontWeight: "500" },
+  shelfTextOn: { color: C.paper },
   starsBlock: { gap: 6 },
   stars: { flexDirection: "row", alignItems: "center", gap: 6 },
   starsBusy: { marginLeft: 8 },

@@ -241,3 +241,17 @@ export function updateNotes(token: string, id: string, notes: string) {
     { token, method: "PATCH", body: JSON.stringify({ notes }) },
   );
 }
+
+/**
+ * Move a book to another shelf.
+ *
+ * Reaching "Прочитане" stamps a finish date and settles any duel over the
+ * book; leaving it takes the date away. Both are the server's doing, which
+ * is why this answers with the whole saved record.
+ */
+export function updateShelf(token: string, id: string, shelf: Shelf) {
+  return call<{ book: BookDetail }>(
+    `/api/mobile/books/${encodeURIComponent(id)}/shelf`,
+    { token, method: "PATCH", body: JSON.stringify({ shelf }) },
+  );
+}

@@ -4,6 +4,7 @@ import { settleDuelsForFinishedBook } from "@/actions/duels";
 import { notesPatch, reviewPatch } from "@/lib/book-writing";
 import { prisma } from "@/lib/db";
 import { readingProgressVerdict } from "@/lib/reading-progress";
+import { finishedAtForShelf } from "@/lib/shelf";
 import type { ShelfValue } from "@/lib/validators";
 
 /**
@@ -43,18 +44,18 @@ export async function upsertUserBook(args: {
 }) {
   const where = { userId_bookId: { userId: args.userId, bookId: args.bookId } };
 
-  // The date a book was finished is the one thing here that cannot be
-  // recovered — the year in review and the yearly goal are both built from
-  // it. Writing `new Date()` every time meant adding a book you had already
-  // read (from a club, or a second trip through search) silently moved its
-  // finish date to today. Keep the one on record; only a book that has none
-  // gets stamped now.
   const existing = await prisma.userBook.findUnique({
     where,
     select: { finishedAt: true },
   });
-  const finishedAt =
-    args.shelf === "READ" ? (existing?.finishedAt ?? new Date()) : null;
+  // Why the date on record wins is written out in `finishedAtForShelf`,
+  // which `applyShelf` below uses too — the two had a copy each, and a copy
+  // of this particular rule is a year of someone's reading.
+  const finishedAt = finishedAtForShelf({
+    shelf: args.shelf,
+    finishedAt: existing?.finishedAt ?? null,
+    now: new Date(),
+  });
 
   const userBook = await prisma.userBook.upsert({
     where,
@@ -207,5 +208,53 @@ export async function applyNotes(args: {
   });
 
   revalidateOwnPages();
+  return { ok: true };
+}
+
+/**
+ * Move a book to another shelf.
+ *
+ * The web calls this from `moveBookToShelf` and the phone through
+ * `/api/mobile/books/[id]/shelf`. What must not drift between them is the
+ * tail: the finish date, and the duels that reaching the read shelf
+ * settles — the same tail `applyReadingProgress` has, for the same reason.
+ *
+ * Takes a `userId` it does not authenticate, like everything else here.
+ */
+export async function applyShelf(args: {
+  userId: string;
+  userBookId: string;
+  shelf: ShelfValue;
+}): Promise<ReviewResult> {
+  const existing = await prisma.userBook.findUnique({
+    where: { id: args.userBookId },
+    select: { userId: true, bookId: true, finishedAt: true },
+  });
+
+  // An id is not permission to write to the row it names.
+  if (!existing || existing.userId !== args.userId) {
+    return { ok: false, reason: "notFound" };
+  }
+
+  await prisma.userBook.update({
+    where: { id: args.userBookId },
+    data: {
+      shelf: args.shelf,
+      finishedAt: finishedAtForShelf({
+        shelf: args.shelf,
+        finishedAt: existing.finishedAt,
+        now: new Date(),
+      }),
+    },
+  });
+
+  if (args.shelf === "READ") {
+    await settleDuelsForFinishedBook(args.userId, existing.bookId);
+  }
+
+  // Clubs too, unlike the action this replaces: a shelf change is exactly
+  // what moves a book in and out of "читає зараз", which is the thing a
+  // club page shows about its members.
+  revalidateShelves();
   return { ok: true };
 }
