@@ -28,9 +28,34 @@ of them are one-way doors or easy to miss at the wrong moment.
 - **An Apple Developer account**, $99 a year. Enrolment can take a day or
   two, and nothing else can happen until it exists.
 - **A build that compiles.** The native build fails locally inside Expo's
-  own `expo-modules-jsi` under Xcode 26.2 and Swift 6. EAS Build runs on
-  a different machine and may well succeed; that is the first thing to
-  try, and the answer either way is worth knowing early.
+  own `expo-modules-jsi` under Xcode 26.2 and Swift 6. EAS Build runs on a
+  different machine with a different Xcode, so it may well succeed — and
+  finding out costs nothing but time.
+
+  `eas.json` is here with three profiles. Start with **`simulator`**:
+
+  ```
+  cd mobile
+  npx eas-cli login          # an Expo account, free; this one is yours to type
+  npx eas-cli build --platform ios --profile simulator
+  ```
+
+  That profile asks for **no Apple Developer account at all** — it builds
+  an unsigned `.app` for the iOS Simulator. It answers the only question
+  worth answering first: does this project compile on a real build
+  machine? If it does, the Xcode problem is local and everything after it
+  is paperwork. If it fails the same way, that is worth knowing before
+  spending $99.
+
+  The result installs with:
+
+  ```
+  xcrun simctl install booted <path-to-the-downloaded.app>
+  ```
+
+  `preview` and `production` come after, and both need the Apple account:
+  `preview` makes a signed build for a real phone, `production` one for
+  the store.
 - **Store listing**: screenshots, description, keywords, support URL, age
   rating, and the privacy questionnaire. The app collects an address, a
   name and reading history — all declarable. Privacy policy and Impressum
