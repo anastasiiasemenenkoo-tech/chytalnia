@@ -6,6 +6,7 @@ import { signOut } from "@/auth";
 import { getDictionary } from "@/i18n";
 import { interpolate } from "@/i18n/interpolate";
 import { appUrl } from "@/lib/app-url";
+import { deleteReader } from "@/lib/account";
 import { prisma } from "@/lib/db";
 import { sendEmail } from "@/lib/mailer";
 import { consume, limits } from "@/lib/rate-limit";
@@ -225,45 +226,23 @@ export async function deleteAccount(formData: FormData): Promise<ActionResult> {
   const parsed = DeleteAccountSchema.safeParse({
     confirm: formData.get("confirm"),
   });
-  if (!parsed.success || parsed.data.confirm !== user.email.toLowerCase()) {
+  if (!parsed.success) {
     return { ok: false, error: dict.account.deleteMismatch };
   }
 
-  await prisma.$transaction(async (tx) => {
-    // `BookClub.owner` is a required relation with no `onDelete`, so Postgres
-    // refuses to delete a user who still owns one. A club with other people
-    // in it shouldn't die because one of them left, so it changes hands —
-    // to whoever has been a member longest. Only an empty one is deleted.
-    const ownedClubs = await tx.bookClub.findMany({
-      where: { ownerId: user.id },
-      select: { id: true },
-    });
-
-    for (const club of ownedClubs) {
-      const heir = await tx.clubMembership.findFirst({
-        where: { clubId: club.id, userId: { not: user.id } },
-        orderBy: { joinedAt: "asc" },
-        select: { id: true, userId: true },
-      });
-
-      if (heir) {
-        await tx.bookClub.update({
-          where: { id: club.id },
-          data: { ownerId: heir.userId },
-        });
-        await tx.clubMembership.update({
-          where: { id: heir.id },
-          data: { role: "OWNER" },
-        });
-      } else {
-        await tx.bookClub.delete({ where: { id: club.id } });
-      }
-    }
-
-    // Everything else hanging off the user cascades: shelves, memberships,
-    // comments, duels, follows, reset tokens.
-    await tx.user.delete({ where: { id: user.id } });
+  // The typed confirmation, the clubs that must change hands and the
+  // delete itself live in `deleteReader`, because the phone has to offer
+  // this too — Apple requires an app that makes accounts to let you
+  // destroy one from inside it — and an irreversible action is the last
+  // place to keep two copies of the rules.
+  const removed = await deleteReader({
+    userId: user.id,
+    email: user.email,
+    confirm: parsed.data.confirm,
   });
+  if (!removed.ok) {
+    return { ok: false, error: dict.account.deleteMismatch };
+  }
 
   await signOut({ redirectTo: "/" });
   return { ok: true };

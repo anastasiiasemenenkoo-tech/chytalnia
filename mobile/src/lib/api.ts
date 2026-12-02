@@ -446,3 +446,20 @@ export function requestPasswordReset(email: string) {
     body: JSON.stringify({ email }),
   });
 }
+
+/**
+ * Close this account for good.
+ *
+ * `confirm` must be the account's own address — the one safety catch on an
+ * action with no undo. Fails with `mismatch` when it is not.
+ *
+ * After this the token is worthless; the caller is expected to drop its
+ * session rather than wait to be told so by the next 401.
+ */
+export function deleteAccount(token: string, confirm: string) {
+  return call<{ deleted: boolean }>("/api/mobile/account/delete", {
+    token,
+    method: "POST",
+    body: JSON.stringify({ confirm }),
+  });
+}

@@ -27,7 +27,7 @@ import { C } from "@/lib/theme";
 import { useCached } from "@/lib/use-cached";
 
 export default function ShelvesScreen() {
-  const { state, signOut } = useSessionContext();
+  const { state } = useSessionContext();
   const [shelf, setShelf] = useState<Shelf>("READING");
   const [refreshing, setRefreshing] = useState(false);
 
@@ -98,8 +98,11 @@ export default function ShelvesScreen() {
           <Pressable onPress={() => router.push("/add")} hitSlop={10}>
             <Text style={styles.add}>+ Додати</Text>
           </Pressable>
-          <Pressable onPress={signOut} hitSlop={10}>
-            <Text style={styles.signOut}>Вийти</Text>
+          {/* Signing out moved onto the account screen, where closing the
+              account for good lives as well — somewhere a reader can
+              find it, which is also where a reviewer looks for it. */}
+          <Pressable onPress={() => router.push("/account")} hitSlop={10}>
+            <Text style={styles.signOut}>Акаунт</Text>
           </Pressable>
         </View>
       </View>
