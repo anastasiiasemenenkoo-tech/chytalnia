@@ -1,4 +1,11 @@
 # The iOS app. It has its own package.json and its own build (EAS), and
 # nothing in it is served by Next.js — uploading it only slows the deploy
 # and risks Vercel trying to install a second, unrelated dependency tree.
-mobile
+#
+# The leading slash is load-bearing. `.vercelignore` reads patterns the way
+# `.gitignore` does, so a bare `mobile` matches a folder of that name at
+# *any* depth — including `src/app/api/mobile`, which is the entire API the
+# phone talks to. It did: every production build from the first mobile
+# commit until this one silently shipped without those seventeen routes,
+# and the app would have met a 404 on every call.
+/mobile
