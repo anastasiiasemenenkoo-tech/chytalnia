@@ -6,10 +6,9 @@ import { AuthError } from "next-auth";
 import bcrypt from "bcryptjs";
 
 import { signIn, signOut } from "@/auth";
+import { createReader, requestPasswordReset } from "@/lib/auth-flows";
 import { getDictionary } from "@/i18n";
 import { interpolate } from "@/i18n/interpolate";
-import { sendEmail } from "@/lib/mailer";
-import { appUrl } from "@/lib/app-url";
 import { prisma } from "@/lib/db";
 import {
   callerAddress,
@@ -20,7 +19,7 @@ import {
 } from "@/lib/rate-limit";
 import { safePath } from "@/lib/safe-path";
 import { requireCurrentUser } from "@/lib/session";
-import { createToken, hashToken, TOKEN_TTL_MS } from "@/lib/tokens";
+import { hashToken } from "@/lib/tokens";
 import {
   LoginSchema,
   RequestPasswordResetSchema,
@@ -68,15 +67,6 @@ function localize<T extends Record<string, string[] | undefined>>(
   ) as T;
 }
 
-/** Postgres' unique-constraint failure, as Prisma reports it. */
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { code?: unknown }).code === "P2002"
-  );
-}
-
 export async function signupAction(
   _prev: AuthFormState,
   formData: FormData,
@@ -105,42 +95,30 @@ export async function signupAction(
 
   const dict = await getDictionary();
 
-  // Counted before the row is written: an open sign-up form is how a
-  // database fills with accounts nobody asked for.
-  const gate = await consume(limits.signUp(await callerAddress()));
-  if (!gate.ok) {
+  // The limit, the race for an address and the hashing all live in
+  // `createReader`, because the phone signs people up through
+  // `/api/mobile/auth/signup` and an account made there must be made the
+  // same way.
+  const made = await createReader({
+    email,
+    name,
+    password,
+    address: await callerAddress(),
+  });
+  if (!made.ok) {
+    if (made.reason === "emailTaken") {
+      return { errors: { email: [dict.auth.emailTaken] }, values };
+    }
     return {
       errors: {
         _form: [
           interpolate(dict.auth.tooManySignups, {
-            minutes: gate.retryAfterMinutes,
+            minutes: made.retryAfterMinutes,
           }),
         ],
       },
       values,
     };
-  }
-
-  const existing = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true },
-  });
-  if (existing) {
-    return { errors: { email: [dict.auth.emailTaken] }, values };
-  }
-
-  const hashedPassword = await bcrypt.hash(password, 10);
-  try {
-    await prisma.user.create({ data: { email, name, hashedPassword } });
-  } catch (error) {
-    // `email` is unique, and the check above is a different statement from
-    // this one: two people signing up with the same address in the same
-    // second both pass it, and the loser used to get the crash page instead
-    // of "that address is taken".
-    if (isUniqueViolation(error)) {
-      return { errors: { email: [dict.auth.emailTaken] }, values };
-    }
-    throw error;
   }
 
   try {
@@ -253,60 +231,21 @@ export async function requestPasswordResetAction(
 
   const dict = await getDictionary();
 
-  // Every one of these sends a letter, so the ceiling is also this app's
-  // email quota — and the form is otherwise a way to have it send mail to
-  // somebody else's address, over and over, at this app's expense.
-  const gate = await consume(
-    limits.passwordReset(parsed.data.email, await callerAddress()),
-  );
-  if (!gate.ok) {
+  const asked = await requestPasswordReset({
+    email: parsed.data.email,
+    address: await callerAddress(),
+  });
+  if (!asked.ok) {
     return {
       errors: {
         email: [
           interpolate(dict.auth.tooManyResets, {
-            minutes: gate.retryAfterMinutes,
+            minutes: asked.retryAfterMinutes,
           }),
         ],
       },
       values: { email: parsed.data.email },
     };
-  }
-
-  const user = await prisma.user.findUnique({
-    where: { email: parsed.data.email },
-    select: { id: true, email: true },
-  });
-
-  // Only actually create a token / send an email if the account exists, but
-  // always report success below — never reveal whether an email is registered.
-  if (user) {
-    const token = createToken();
-
-    await prisma.passwordResetToken.create({
-      data: {
-        userId: user.id,
-        tokenHash: token.hash,
-        expiresAt: new Date(Date.now() + TOKEN_TTL_MS),
-      },
-    });
-
-    const baseUrl = appUrl();
-    const resetUrl = `${baseUrl}/reset-password?token=${token.raw}`;
-
-    try {
-      await sendEmail({
-        to: user.email,
-        subject: dict.auth.resetEmailSubject,
-        html: `<p>${dict.auth.resetEmailHeading}</p><p><a href="${resetUrl}">${dict.auth.resetEmailCta}</a></p><p style="color:#888;font-size:12px">${dict.auth.resetEmailIgnore}</p>`,
-      });
-    } catch (err) {
-      // Email delivery isn't configured everywhere yet (RESEND_API_KEY) —
-      // the token still exists in the DB, so don't fail the request over it.
-      console.error("Failed to send password reset email:", err);
-      if (process.env.NODE_ENV !== "production") {
-        console.log(`[dev] Password reset link: ${resetUrl}`);
-      }
-    }
   }
 
   return { sent: true };

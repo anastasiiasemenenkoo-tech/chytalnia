@@ -9,7 +9,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Redirect } from "expo-router";
+import { Redirect, router } from "expo-router";
 
 import { ApiError, login } from "@/lib/api";
 import { useSessionContext } from "@/lib/session-context";
@@ -103,6 +103,16 @@ export default function LoginScreen() {
             <Text style={styles.buttonText}>Увійти</Text>
           )}
         </Pressable>
+
+        {/* The two ways out of this screen that used to need a browser:
+            one for a reader who has no account yet, one for a reader who
+            has forgotten the way into theirs. */}
+        <Pressable onPress={() => router.push("/signup")} hitSlop={8}>
+          <Text style={styles.link}>Уперше тут? Створити акаунт</Text>
+        </Pressable>
+        <Pressable onPress={() => router.push("/forgot")} hitSlop={8}>
+          <Text style={styles.linkQuiet}>Забув(-ла) пароль?</Text>
+        </Pressable>
       </View>
     </KeyboardAvoidingView>
   );
@@ -111,6 +121,14 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.paper },
   inner: { flex: 1, justifyContent: "center", paddingHorizontal: 28, gap: 12 },
+  link: {
+    fontSize: 15,
+    color: C.green,
+    fontWeight: "600",
+    textAlign: "center",
+    marginTop: 14,
+  },
+  linkQuiet: { fontSize: 14, color: C.muted, textAlign: "center" },
   title: {
     fontSize: 40,
     fontWeight: "700",

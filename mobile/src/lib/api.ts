@@ -414,3 +414,35 @@ export function answerDuel(token: string, id: string, accept: boolean) {
     { token, method: "POST", body: JSON.stringify({ accept }) },
   );
 }
+
+/**
+ * Make an account and be signed in, in one step.
+ *
+ * Fails with the web's own keys — `invalidEmail`, `passwordTooShort`,
+ * `passwordsDontMatch`, `nameRequired` — plus `emailTaken` for an address
+ * already here and `tooManySignups` when a place has made too many.
+ */
+export function signup(input: {
+  email: string;
+  name: string;
+  password: string;
+  passwordConfirm: string;
+}) {
+  return call<{ token: string; reader: Reader }>("/api/mobile/auth/signup", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Ask for a letter with a way back in.
+ *
+ * Answers the same whether or not the address is registered: the app will
+ * not tell a stranger which addresses have accounts here.
+ */
+export function requestPasswordReset(email: string) {
+  return call<{ sent: boolean }>("/api/mobile/auth/reset", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
